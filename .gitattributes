@@ -1,0 +1,5 @@
+# Preserve CYC Stack line endings for integrity verification
+.cyc/engine/** text eol=lf
+.cyc/.gitignore text eol=lf
+.agents/skills/cyc/** text eol=lf
+.codex/hooks.json text eol=lf
