@@ -1,0 +1,26 @@
+{
+  "hooks": {
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node -e \"const f=require('node:fs'),p=require('node:path');const b=f.readFileSync(0);const i=JSON.parse(b.toString('utf8').replace(/^\\uFEFF/,''));let d=p.resolve(i.cwd||(i.workspace_roots||[])[0]||process.env.CLAUDE_PROJECT_DIR||process.env.CURSOR_PROJECT_DIR||process.cwd());while(!f.existsSync(p.join(d,'.cyc/engine/scripts/response-hook.mjs'))){const n=p.dirname(d);if(n===d)throw Error('CYC engine not found for hook project');d=n;}const r=require('node:child_process').spawnSync(process.execPath,[p.join(d,'.cyc/engine/scripts/response-hook.mjs'),'codex','--project',d],{input:b,stdio:['pipe','inherit','inherit'],windowsHide:true});process.exit(r.status===null?1:r.status);\"",
+            "timeout": 60
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node -e \"const f=require('node:fs'),p=require('node:path');const b=f.readFileSync(0);const i=JSON.parse(b.toString('utf8').replace(/^\\uFEFF/,''));let d=p.resolve(i.cwd||(i.workspace_roots||[])[0]||process.env.CLAUDE_PROJECT_DIR||process.env.CURSOR_PROJECT_DIR||process.cwd());while(!f.existsSync(p.join(d,'.cyc/engine/scripts/response-hook.mjs'))){const n=p.dirname(d);if(n===d)throw Error('CYC engine not found for hook project');d=n;}const r=require('node:child_process').spawnSync(process.execPath,[p.join(d,'.cyc/engine/scripts/response-hook.mjs'),'codex','--project',d],{input:b,stdio:['pipe','inherit','inherit'],windowsHide:true});process.exit(r.status===null?1:r.status);\"",
+            "timeout": 60
+          }
+        ]
+      }
+    ]
+  }
+}

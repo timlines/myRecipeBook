@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "verification": {
+    "commands": [
+      {
+        "id": "unit-tests",
+        "command": "node",
+        "args": ["--test"],
+        "timeoutMs": 10000
+      }
+    ]
+  },
+  "limits": {
+    "maxAttempts": 3,
+    "maxNoProgress": 2
+  }
+}
