@@ -190,9 +190,40 @@ The MVP is complete when:
 - Core functionality requires no backend or database.
 - Measurement calculations have been tested and verified.
 
+## Hosting and Deployment
+
+**Status: Approved**
+
+- Hosting provider: Vercel.
+- Subscription: Hobby.
+- Hosting budget: $0 per month.
+- Source control: GitHub.
+- Production branch: `main`.
+- Automatic deployment following pushes to `main`.
+- Free Vercel subdomain and HTTPS.
+- No custom domain purchase required.
+
+### Financial Constraints
+
+- Unexpected hosting charges are unacceptable.
+- Automatic paid upgrades are prohibited.
+- Service interruptions resulting from exceeded free-tier limits are acceptable.
+- Any paid service requires explicit human approval.
+- The application must remain portable between static hosting providers.
+- Avoid proprietary hosting dependencies.
+
+### Production Environment
+
+Production URL: https://myrecipebook-drab.vercel.app/
+
+### Deployment Status
+
+The initial static HTML page has been successfully deployed and visually verified.
+
+Vercel's free-tier availability and usage limits are subject to future changes. If free hosting becomes unavailable, alternative hosting providers should be evaluated before authorizing any expenditure.
+
 ## Outstanding Decisions
 
-- Final hosting provider.
 - Public or private family access.
 - Recipe creation and editing workflow.
 - Final batch size options.

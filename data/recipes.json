@@ -1,9 +1,8 @@
 [
     {
-        "title": "Test Recipe",
-        "chef": "Test Chef",
-        "image": "",
-        "ingredients": [],
-        "instructions": []
+        "id": "cloud-biscuits",
+        "title": "Cloud Biscuits",
+        "image": "images/cloud-biscuits.jpeg",
+        "path": "data/cloud-biscuits.json"
     }
 ]
