@@ -462,6 +462,26 @@ button:focus-visible,
     font: inherit;
 }
 
+.required {
+    margin-left: 0.5rem;
+    color: #9b2c1f;
+    font-family: var(--serif);
+    font-size: 0.9rem;
+    font-style: italic;
+}
+
+.field [aria-invalid="true"] {
+    border: 2px solid #9b2c1f;
+    background: #fdf0ec;
+}
+
+.field-problem {
+    display: block;
+    margin-top: 0.25rem;
+    color: #9b2c1f;
+    font-size: 1rem;
+}
+
 .group {
     display: grid;
     gap: 0.75rem;

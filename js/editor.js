@@ -25,6 +25,24 @@ export function problemMessage() {
     return message;
 }
 
+// Labels a field as required.
+function markRequired({ wrapper, control }) {
+    control.required = true;
+    wrapper.querySelector('.field-label').append(element('span', 'Required', 'required'));
+}
+
+// Highlights a field and explains the problem beneath it until the person changes it.
+function showFieldProblem(control, text) {
+    const wrapper = control.closest('.field');
+    wrapper.querySelector('.field-problem')?.remove();
+    wrapper.append(element('span', text, 'field-problem'));
+    control.setAttribute('aria-invalid', 'true');
+    control.addEventListener('input', () => {
+        control.removeAttribute('aria-invalid');
+        wrapper.querySelector('.field-problem')?.remove();
+    }, { once: true });
+}
+
 export function loginPage(onSignedIn) {
     const form = element('form', undefined, 'form');
     const email = field('Email', 'input', { type: 'email', autocomplete: 'username', required: true });
@@ -66,15 +84,17 @@ export function recipeForm(book, original) {
     };
 
     const form = element('form', undefined, 'form');
-    const title = field('Recipe name', 'input', { value: start.title, required: true });
-    const category = field('Category', 'select', { required: true });
+    form.noValidate = true; // problems are highlighted by findProblems below, the same way in every browser
+    const title = field('Recipe name', 'input', { value: start.title });
+    const category = field('Category', 'select');
     category.control.append(new Option('Choose one', ''), ...book.categories.map((name) => new Option(name)));
     category.control.value = book.categories.includes(start.category) ? start.category : '';
     const chef = field('Recipe from', 'input', { value: start.chef });
     const amount = field('Yield', 'input', { value: start.yield, placeholder: 'about 24 biscuits' });
-    const steps = field('Instructions', 'textarea', { value: start.steps, rows: 8, required: true }, 'One step per line');
+    const steps = field('Instructions', 'textarea', { value: start.steps, rows: 8 }, 'One step per line');
     const notes = field('Notes', 'textarea', { value: start.notes, rows: 3 });
     const source = field('Link to original', 'input', { type: 'url', value: start.sourceUrl, placeholder: 'https://' });
+    [title, category, steps].forEach(markRequired);
 
     // ---------- Photo ----------
     let photoName = original?.photo ?? '';
@@ -116,6 +136,7 @@ export function recipeForm(book, original) {
                 saveDraft();
             }
         });
+        if (!groups.children.length) markRequired(lines); // at least one group needs ingredients
         box.append(heading.wrapper, lines.wrapper, remove);
         groups.append(box);
     }
@@ -133,6 +154,19 @@ export function recipeForm(book, original) {
     }
     const saveDraft = () => storage.set(draftKey, readForm());
     form.addEventListener('input', saveDraft);
+
+    // Returns [control, problem] for everything to fix, in the order shown on the page.
+    function findProblems() {
+        const ingredients = [...groups.querySelectorAll('textarea')];
+        const link = source.control.value.trim();
+        return [
+            !title.control.value.trim() && [title.control, 'Enter a recipe name.'],
+            !category.control.value && [category.control, 'Choose a category.'],
+            !ingredients.some((box) => box.value.trim()) && [ingredients[0], 'Add at least one ingredient.'],
+            !steps.control.value.trim() && [steps.control, 'Add at least one step.'],
+            link && !/^https?:\/\/\S+$/i.test(link) && [source.control, 'Enter a full link that starts with https://'],
+        ].filter(Boolean);
+    }
 
     // ---------- Buttons ----------
     const message = problemMessage();
@@ -159,6 +193,14 @@ export function recipeForm(book, original) {
 
     form.addEventListener('submit', (event) => {
         event.preventDefault();
+        const problems = findProblems();
+        problems.forEach(([control, text]) => showFieldProblem(control, text));
+        if (problems.length) {
+            message.textContent = 'Please fix the highlighted fields.';
+            problems[0][0].focus({ preventScroll: true });
+            problems[0][0].closest('.field').scrollIntoView({ block: 'center' });
+            return;
+        }
         attempt(save, message, async () => {
             const values = readForm();
             const recipe = {
