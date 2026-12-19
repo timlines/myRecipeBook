@@ -462,12 +462,15 @@ button:focus-visible,
     font: inherit;
 }
 
-.required {
-    margin-left: 0.5rem;
+/* "Required" inside an empty field. An unchosen required list counts as invalid. */
+.field :required::placeholder,
+.field select:required:invalid {
     color: #9b2c1f;
-    font-family: var(--serif);
-    font-size: 0.9rem;
-    font-style: italic;
+    opacity: 1;
+}
+
+.field option {
+    color: var(--text);
 }
 
 .field [aria-invalid="true"] {

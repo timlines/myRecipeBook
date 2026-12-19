@@ -25,10 +25,11 @@ export function problemMessage() {
     return message;
 }
 
-// Labels a field as required.
-function markRequired({ wrapper, control }) {
+// Shows "Required" in red inside the field while it is empty.
+function markRequired({ control }) {
     control.required = true;
-    wrapper.querySelector('.field-label').append(element('span', 'Required', 'required'));
+    if (control.options) control.options[0].textContent = 'Required';
+    else control.placeholder = 'Required';
 }
 
 // Highlights a field and explains the problem beneath it until the person changes it.
@@ -87,7 +88,7 @@ export function recipeForm(book, original) {
     form.noValidate = true; // problems are highlighted by findProblems below, the same way in every browser
     const title = field('Recipe name', 'input', { value: start.title });
     const category = field('Category', 'select');
-    category.control.append(new Option('Choose one', ''), ...book.categories.map((name) => new Option(name)));
+    category.control.append(new Option('', ''), ...book.categories.map((name) => new Option(name)));
     category.control.value = book.categories.includes(start.category) ? start.category : '';
     const chef = field('Recipe from', 'input', { value: start.chef });
     const amount = field('Yield', 'input', { value: start.yield, placeholder: 'about 24 biscuits' });
