@@ -75,6 +75,72 @@
         "Bake at 450°F for 10–14 minutes or until golden brown."
       ],
       "needsReview": []
+    },
+    {
+      "id": "vegetable-dip",
+      "title": "Vegetable Dip",
+      "chef": "",
+      "category": "Appetizers",
+      "yield": "",
+      "photo": "",
+      "sourceUrl": "",
+      "notes": "Perfect for serving with: veggies",
+      "ingredientGroups": [
+        {
+          "name": "",
+          "ingredients": [
+            {
+              "amount": "2",
+              "unit": "tsp",
+              "name": "Bon Appetite"
+            },
+            {
+              "amount": "2",
+              "unit": "tsp",
+              "name": "dill weed"
+            },
+            {
+              "amount": "2",
+              "unit": "tsp",
+              "name": "onion powder"
+            },
+            {
+              "amount": "1",
+              "unit": "cup",
+              "name": "sour cream"
+            },
+            {
+              "amount": "1",
+              "unit": "cup",
+              "name": "mayonnaise"
+            }
+          ]
+        },
+        {
+          "name": "Bon Appetite",
+          "ingredients": [
+            {
+              "amount": "1",
+              "unit": "tbsp",
+              "name": "celery salt"
+            },
+            {
+              "amount": "1",
+              "unit": "tbsp",
+              "name": "sugar"
+            },
+            {
+              "amount": "1",
+              "unit": "tsp",
+              "name": "onion powder"
+            }
+          ]
+        }
+      ],
+      "instructions": [
+        "Add together in small bowl, then serve."
+      ],
+      "needsReview": []
     }
   ]
 }
