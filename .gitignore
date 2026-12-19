@@ -16,3 +16,6 @@ desktop.ini
 
 # Logs
 *.log
+
+# Original recipe scans and working files stay off the public repository
+imports/

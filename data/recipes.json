@@ -1,8 +1,80 @@
-[
+{
+  "categories": [
+    "Appetizers",
+    "Breads",
+    "Breakfast",
+    "Main Dishes",
+    "Soups & Salads",
+    "Sides",
+    "Desserts",
+    "Other"
+  ],
+  "recipes": [
     {
-        "id": "cloud-biscuits",
-        "title": "Cloud Biscuits",
-        "image": "images/cloud-biscuits.jpeg",
-        "path": "data/cloud-biscuits.json"
+      "id": "cloud-biscuits",
+      "title": "Cloud Biscuits",
+      "chef": "Kaylee Lines",
+      "category": "Breads",
+      "yield": "about 24 biscuits",
+      "photo": "cloud-biscuits.jpeg",
+      "sourceUrl": "",
+      "notes": "",
+      "ingredientGroups": [
+        {
+          "name": "",
+          "ingredients": [
+            {
+              "amount": "2",
+              "unit": "cup",
+              "name": "flour"
+            },
+            {
+              "amount": "4",
+              "unit": "tsp",
+              "name": "baking powder"
+            },
+            {
+              "amount": "1/2",
+              "unit": "cup",
+              "name": "shortening"
+            },
+            {
+              "amount": "2/3",
+              "unit": "cup",
+              "name": "milk"
+            },
+            {
+              "amount": "1",
+              "unit": "tbsp",
+              "name": "sugar"
+            },
+            {
+              "amount": "1/2",
+              "unit": "tsp",
+              "name": "salt"
+            },
+            {
+              "amount": "1",
+              "unit": "",
+              "name": "beaten egg"
+            }
+          ]
+        }
+      ],
+      "instructions": [
+        "Sift together the dry ingredients.",
+        "Cut in shortening until the mixture resembles coarse crumbs.",
+        "Combine egg and milk, then add to the flour mixture all at once.",
+        "Stir until the dough follows the fork around the bowl.",
+        "Turn out onto a lightly floured surface.",
+        "Knead gently with the heel of your hand, about 20 strokes.",
+        "Roll dough to 3/4-inch thickness.",
+        "Dip a 2-inch biscuit cutter in flour. Cut straight down without twisting.",
+        "Place on an ungreased baking sheet, 1/4 inch apart for crusty biscuits or close together for soft sides.",
+        "If desired, chill for 1–3 hours.",
+        "Bake at 450°F for 10–14 minutes or until golden brown."
+      ],
+      "needsReview": []
     }
-]
+  ]
+}

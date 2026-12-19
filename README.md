@@ -150,7 +150,9 @@ Additional infrastructure should only be introduced when a demonstrated product 
 | `js/`               | Application logic                 |
 | `js/app.js`         | Primary application logic         |
 | `data/`             | Recipe data                       |
-| `data/recipes.json` | Recipe collection                 |
+| `data/recipes.json` | Categories and recipe collection  |
+| `scripts/`          | Recipe import tool                |
+| `docs/recipe-format.md` | Recipe file format            |
 | `images/`           | Recipe photographs                |
 | `docs/`             | Project documentation             |
 | `AGENTS.md`         | AI-assisted engineering standards |

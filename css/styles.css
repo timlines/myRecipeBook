@@ -83,6 +83,52 @@ img {
     text-align: center;
 }
 
+/* ---------- Search and categories ---------- */
+
+.search {
+    display: block;
+    width: 100%;
+    max-width: 32rem;
+    margin: 0 auto;
+    padding: 0.7rem 1rem;
+    border: 1px solid var(--muted);
+    border-radius: 0.75rem;
+    background: var(--card);
+    color: var(--text);
+    font: inherit;
+}
+
+.categories {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 0.5rem;
+    margin: 1rem 0 1.5rem;
+}
+
+.category {
+    min-height: 2.75rem; /* comfortable tap target */
+    padding: 0.4rem 1rem;
+    border: 1px solid var(--accent);
+    border-radius: 2rem;
+    background: transparent;
+    color: var(--accent);
+    font: inherit;
+    font-size: 1rem;
+    cursor: pointer;
+}
+
+.category[aria-pressed="true"] {
+    background: var(--accent);
+    color: var(--card);
+}
+
+.search:focus-visible,
+.category:focus-visible {
+    outline: 3px solid var(--accent);
+    outline-offset: 2px;
+}
+
 /* ---------- Gallery ---------- */
 
 .gallery {
@@ -109,6 +155,16 @@ img {
     width: 100%;
     aspect-ratio: 4 / 3; /* every card the same shape, whatever the photo size */
     object-fit: cover;
+}
+
+.photo-placeholder {
+    display: grid;
+    place-items: center;
+    aspect-ratio: 4 / 3;
+    background: var(--rule);
+    color: var(--accent);
+    font-size: 5rem;
+    line-height: 1;
 }
 
 .card-title {
@@ -160,9 +216,22 @@ img {
 }
 
 .chef {
-    margin: 0.25rem 0 1rem;
+    margin: 0.25rem 0 0.5rem;
     color: var(--muted);
     font-style: italic;
+}
+
+.yield {
+    margin: 0 0 1rem;
+}
+
+.recipe h3 {
+    margin: 1.25rem 0 0.5rem;
+    font-size: 1.125rem;
+}
+
+.notes {
+    white-space: pre-line; /* keep line breaks typed into the note */
 }
 
 .photo {
