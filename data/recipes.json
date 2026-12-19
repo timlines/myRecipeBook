@@ -11,6 +11,226 @@
   ],
   "recipes": [
     {
+      "id": "buckeye-candy",
+      "title": "Buckeye Candy",
+      "chef": "",
+      "category": "Appetizers",
+      "photo": "",
+      "sourceUrl": "",
+      "notes": "",
+      "ingredientGroups": [
+        {
+          "name": "",
+          "ingredients": [
+            {
+              "amount": "1",
+              "unit": "stick",
+              "name": "softened butter"
+            },
+            {
+              "amount": "1",
+              "unit": "",
+              "name": "(18 oz) container peanut butter (about 2 cups)"
+            },
+            {
+              "amount": "1",
+              "unit": "tsp",
+              "name": "vanilla (about)"
+            },
+            {
+              "amount": "1",
+              "unit": "lb",
+              "name": "confectioners’ sugar"
+            }
+          ]
+        },
+        {
+          "name": "Chocolate Coating",
+          "ingredients": [
+            {
+              "amount": "1",
+              "unit": "package",
+              "name": "(12 oz) semisweet chips"
+            },
+            {
+              "amount": "1",
+              "unit": "tbsp",
+              "name": "vegetable shortening"
+            }
+          ]
+        }
+      ],
+      "instructions": [
+        "Cream butter, peanut butter, vanilla together, adding confectioners’ sugar.",
+        "Roll into 1\" balls. Place on wax paper.",
+        "Melt chips and shortening together. Keep in double boiler while you dip each candy.",
+        "Use thick toothpick to dip candy, then put on wax paper."
+      ],
+      "needsReview": [],
+      "yield": "8 doz."
+    },
+    {
+      "id": "caramel",
+      "title": "Caramel",
+      "chef": "",
+      "category": "Appetizers",
+      "photo": "",
+      "sourceUrl": "",
+      "notes": "",
+      "ingredientGroups": [
+        {
+          "name": "",
+          "ingredients": [
+            {
+              "amount": "1/2",
+              "unit": "cup",
+              "name": "butter"
+            },
+            {
+              "amount": "1/2",
+              "unit": "cup",
+              "name": "white sugar"
+            },
+            {
+              "amount": "1/2",
+              "unit": "cup",
+              "name": "brown sugar"
+            },
+            {
+              "amount": "1/2",
+              "unit": "cup",
+              "name": "Karo syrup"
+            },
+            {
+              "amount": "1/2",
+              "unit": "cup",
+              "name": "sweetened condensed milk"
+            },
+            {
+              "amount": "1/2",
+              "unit": "cup",
+              "name": "chopped nuts"
+            }
+          ]
+        }
+      ],
+      "instructions": [
+        "Melt all butter then add all the other ingredients.",
+        "Microwave 7 min. on high.",
+        "Add nuts, put in 9 x 9 pan. Let cool."
+      ],
+      "needsReview": [],
+      "yield": ""
+    },
+    {
+      "id": "caramel-popcorn",
+      "title": "Caramel Popcorn",
+      "chef": "",
+      "category": "Appetizers",
+      "photo": "",
+      "sourceUrl": "",
+      "notes": "Do not microwave the mixture again after adding the baking soda.",
+      "ingredientGroups": [
+        {
+          "name": "",
+          "ingredients": [
+            {
+              "amount": "9",
+              "unit": "",
+              "name": "marshmallows"
+            },
+            {
+              "amount": "2",
+              "unit": "tbsp",
+              "name": "light Karo syrup"
+            },
+            {
+              "amount": "1/2",
+              "unit": "cup",
+              "name": "margarine"
+            },
+            {
+              "amount": "1/2",
+              "unit": "cup",
+              "name": "brown sugar"
+            },
+            {
+              "amount": "1/4",
+              "unit": "tsp",
+              "name": "baking soda"
+            },
+            {
+              "amount": "1",
+              "unit": "",
+              "name": "bowlful popped popcorn"
+            }
+          ]
+        }
+      ],
+      "instructions": [
+        "Microwave the marshmallows, light corn syrup, margarine and brown sugar together in a large microwave-safe bowl for 3 minutes.",
+        "If the marshmallows are not melted, microwave for an additional 30 seconds at a time, stirring, until completely melted.",
+        "Add the baking soda and stir, watching carefully to prevent the mixture from foaming over.",
+        "Pour over the popped popcorn and mix until evenly coated."
+      ],
+      "needsReview": [],
+      "yield": ""
+    },
+    {
+      "id": "cheese-ball",
+      "title": "Cheese Ball",
+      "chef": "Percivals",
+      "category": "Appetizers",
+      "photo": "",
+      "sourceUrl": "",
+      "notes": "",
+      "ingredientGroups": [
+        {
+          "name": "",
+          "ingredients": [
+            {
+              "amount": "1",
+              "unit": "package",
+              "name": "ranch"
+            },
+            {
+              "amount": "1/2",
+              "unit": "cup",
+              "name": "mayo"
+            },
+            {
+              "amount": "1/2",
+              "unit": "cup",
+              "name": "milk"
+            },
+            {
+              "amount": "16",
+              "unit": "oz",
+              "name": "cream cheese"
+            },
+            {
+              "amount": "1",
+              "unit": "cup",
+              "name": "cheese"
+            },
+            {
+              "amount": "",
+              "unit": "",
+              "name": "green onions, to taste"
+            }
+          ]
+        }
+      ],
+      "instructions": [
+        "Mix ranch, mayo, and milk.",
+        "Then cream cheese (brick kind), cream and mix in dressing, then add cheese.",
+        "You can also add nuts to top.",
+        "Add onions to top and you can mix it into ball as well."
+      ],
+      "needsReview": [],
+      "yield": ""
+    },
+    {
       "id": "cloud-biscuits",
       "title": "Cloud Biscuits",
       "chef": "Kaylee Lines",
@@ -75,6 +295,182 @@
         "Bake at 450°F for 10–14 minutes or until golden brown."
       ],
       "needsReview": []
+    },
+    {
+      "id": "ham-and-cheese-sandwiches",
+      "title": "Ham & Cheese Sandwiches",
+      "chef": "Pam Lines",
+      "category": "Main Dishes",
+      "photo": "",
+      "sourceUrl": "",
+      "notes": "Original rating: Excellent.",
+      "ingredientGroups": [
+        {
+          "name": "Sandwich",
+          "ingredients": [
+            {
+              "amount": "12",
+              "unit": "",
+              "name": "dinner rolls"
+            },
+            {
+              "amount": "1",
+              "unit": "lb",
+              "name": "ham (honey roasted or black forest)"
+            },
+            {
+              "amount": "1/2",
+              "unit": "lb",
+              "name": "Swiss cheese"
+            },
+            {
+              "amount": "",
+              "unit": "",
+              "name": "mayonnaise"
+            }
+          ]
+        },
+        {
+          "name": "Topping",
+          "ingredients": [
+            {
+              "amount": "1 1/2",
+              "unit": "tbsp",
+              "name": "poppy seed"
+            },
+            {
+              "amount": "1",
+              "unit": "stick",
+              "name": "butter"
+            },
+            {
+              "amount": "1 1/2",
+              "unit": "tbsp",
+              "name": "Worcestershire sauce"
+            },
+            {
+              "amount": "1",
+              "unit": "tbsp",
+              "name": "minced onion"
+            }
+          ]
+        }
+      ],
+      "instructions": [
+        "Make sandwich by spreading mayonnaise inside the rolls then adding ham and cheese. Place in 9 x 13 pan.",
+        "Mix together all topping ingredients. Pour mix over the top of the rolls.",
+        "Cover with foil. Place in refrigerator and let marinate for several hours or overnight.",
+        "Loosen foil before placing in the oven, but leave covered while cooking.",
+        "Cook at 350° for 20 or 30 min. or until hot and cheese is melted."
+      ],
+      "needsReview": [],
+      "yield": ""
+    },
+    {
+      "id": "make-believe-champagne",
+      "title": "Make Believe Champagne",
+      "chef": "",
+      "category": "Appetizers",
+      "photo": "",
+      "sourceUrl": "",
+      "notes": "",
+      "ingredientGroups": [
+        {
+          "name": "",
+          "ingredients": [
+            {
+              "amount": "1",
+              "unit": "bottle",
+              "name": "(32 oz) carbonated water, chilled"
+            },
+            {
+              "amount": "1",
+              "unit": "",
+              "name": "(32 oz) ginger ale, chilled"
+            },
+            {
+              "amount": "1",
+              "unit": "",
+              "name": "(24 oz) grape juice"
+            },
+            {
+              "amount": "3/4-1",
+              "unit": "cup",
+              "name": "sugar"
+            }
+          ]
+        }
+      ],
+      "instructions": [
+        "Mix all ingredients together.",
+        "Serve chilled in champagne flutes."
+      ],
+      "needsReview": [],
+      "yield": ""
+    },
+    {
+      "id": "twice-baked-potatoes",
+      "title": "Twice-Baked Potatoes",
+      "chef": "",
+      "category": "Main Dishes",
+      "photo": "",
+      "sourceUrl": "",
+      "notes": "",
+      "ingredientGroups": [
+        {
+          "name": "",
+          "ingredients": [
+            {
+              "amount": "",
+              "unit": "",
+              "name": "potatoes"
+            },
+            {
+              "amount": "1/2",
+              "unit": "cup",
+              "name": "green onion"
+            },
+            {
+              "amount": "1/2",
+              "unit": "cup",
+              "name": "butter"
+            },
+            {
+              "amount": "1/2",
+              "unit": "cup",
+              "name": "cream/milk"
+            },
+            {
+              "amount": "1/2",
+              "unit": "cup",
+              "name": "sour cream"
+            },
+            {
+              "amount": "1",
+              "unit": "tsp",
+              "name": "salt"
+            },
+            {
+              "amount": "1/2",
+              "unit": "tsp",
+              "name": "pepper"
+            },
+            {
+              "amount": "1",
+              "unit": "cup",
+              "name": "cheese"
+            }
+          ]
+        }
+      ],
+      "instructions": [
+        "Bake the potatoes at 400°F.",
+        "Scoop out the insides and mix with the remaining ingredients.",
+        "Return the mixture to the potato skins.",
+        "Bake again at 400°F until the cheese is melted."
+      ],
+      "needsReview": [],
+      "yield": ""
     },
     {
       "id": "vegetable-dip",
