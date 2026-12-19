@@ -151,6 +151,7 @@ Additional infrastructure should only be introduced when a demonstrated product 
 | `js/app.js`         | Primary application logic         |
 | `data/`             | Recipe data                       |
 | `data/recipes.json` | Categories and recipe collection  |
+| `fonts/`            | Free heading font and its license |
 | `scripts/`          | Recipe import tool                |
 | `docs/recipe-format.md` | Recipe file format            |
 | `images/`           | Recipe photographs                |

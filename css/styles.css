@@ -1,15 +1,25 @@
-/* Warm, minimalist cookbook styling.
+/* The Kitchen Journal: modeled on the family's real spiral-bound cookbook.
+   Wear and texture stay on the cover and page edges; recipe text sits on plain paper.
    Mobile-first: base rules target phones; media queries add columns on wider screens. */
 
+@font-face {
+    font-family: "Patrick Hand"; /* free font, license in fonts/ */
+    src: url("../fonts/patrick-hand.woff2") format("woff2");
+    font-display: swap;
+}
+
 :root {
-    --text: #2e2622;
-    --muted: #75685e;
-    --accent: #9a4a1c; /* terracotta: headings, links, step numbers */
-    --paper: #fbf7f1;
-    --card: #fffdf9;
-    --rule: #e9dfd2;
-    --shadow: 0 1px 2px rgb(60 40 20 / 0.06), 0 6px 18px rgb(60 40 20 / 0.08);
+    --text: #2b2420;
+    --muted: #6a5a4c;
+    --accent: #586326; /* olive: headings, links, step numbers */
+    --ink: #211d1b; /* black tabs and cover lettering */
+    --paper: #f8f3e6;
+    --card: #fffdf6;
+    --rule: #d9cdb8;
+    --kraft: #c99f72;
+    --shadow: 0 1px 2px rgb(60 40 20 / 0.12), 0 4px 12px rgb(60 40 20 / 0.12);
     --serif: Georgia, "Times New Roman", serif;
+    --hand: "Patrick Hand", "Segoe Print", "Bradley Hand", cursive; /* headings only */
 }
 
 * {
@@ -18,7 +28,7 @@
 
 body {
     margin: 0;
-    background: var(--paper);
+    background: var(--kraft) url("../images/kraft.svg");
     color: var(--text);
     font-family: var(--serif);
     font-size: 1.125rem;
@@ -46,36 +56,58 @@ img {
 
 /* ---------- Site header ---------- */
 
+/* A paper label set into the cover. */
 .site-header {
-    padding: 2rem 1rem 1.25rem;
+    width: fit-content;
+    max-width: calc(100% - 2rem);
+    margin: 1.75rem auto;
+    padding: 1rem 2rem 1.1rem;
+    background: var(--paper) url("../images/specks.svg");
+    box-shadow: inset 0 3px 5px rgb(50 30 10 / 0.45), inset 0 0 0 1px rgb(80 50 20 / 0.35);
     text-align: center;
 }
 
 .site-title {
-    color: var(--text);
-    font-size: 2.25rem;
-    letter-spacing: 0.01em;
+    color: var(--ink);
+    font-family: var(--hand);
+    font-size: 2.5rem;
+    line-height: 1.2;
     text-decoration: none;
 }
 
 .site-subtitle {
-    margin: 0.25rem 0 0;
+    margin: 0.1rem 0 0;
     color: var(--muted);
-    font-style: italic;
+    font-family: var(--hand);
 }
 
-.site-header::after {
-    content: "";
-    display: block;
-    width: 3rem;
-    margin: 1.25rem auto 0;
-    border-top: 2px solid var(--accent);
-}
-
+/* The open page: spiral binding on the left, a faded spill in the top corner. */
 .page {
-    max-width: 72rem;
-    margin: 0 auto;
-    padding: 1rem 1rem 3rem;
+    position: relative;
+    max-width: 68rem;
+    min-height: 70vh;
+    margin: 0 0.5rem 2rem 0.9rem;
+    padding: 1.5rem 1rem 3rem 2.1rem;
+    border-radius: 3px 10px 14px 4px;
+    background:
+        url("../images/stain.svg") top right / clamp(8rem, 18vw, 13.75rem) auto no-repeat,
+        radial-gradient(ellipse 5rem 3rem at 12% 101%, rgb(120 70 30 / 0.22), transparent 90%),
+        url("../images/specks.svg"),
+        var(--paper);
+    box-shadow: inset 0 0 1.6rem rgb(140 100 50 / 0.28), 0 2px 4px rgb(40 20 5 / 0.4), 3px 5px 0 -1px #ece3cf, 4px 8px 18px rgb(40 20 5 / 0.4);
+}
+
+.page::before {
+    content: "";
+    position: absolute;
+    top: 0.9rem;
+    bottom: 0.9rem;
+    left: -0.8rem;
+    width: 36px;
+    background: url("../images/spiral.svg") repeat-y;
+    background-repeat: round;
+    background-size: 36px 44px;
+    pointer-events: none;
 }
 
 .status {
@@ -103,24 +135,25 @@ img {
     flex-wrap: wrap;
     justify-content: center;
     gap: 0.5rem;
-    margin: 1rem 0 1.5rem;
+    margin: 1.25rem 0 1.75rem;
 }
 
+/* Black index tabs, like the dividers in the book. */
 .category {
     min-height: 2.75rem; /* comfortable tap target */
-    padding: 0.4rem 1rem;
-    border: 1px solid var(--accent);
-    border-radius: 2rem;
-    background: transparent;
-    color: var(--accent);
-    font: inherit;
-    font-size: 1rem;
+    padding: 0.3rem 0.9rem;
+    border: 0;
+    border-radius: 0.5rem 0.5rem 0 0;
+    background: var(--ink);
+    color: var(--card);
+    font-family: var(--hand);
+    font-size: 1.15rem;
     cursor: pointer;
 }
 
 .category[aria-pressed="true"] {
-    background: var(--accent);
-    color: var(--card);
+    background: #b5cf5a;
+    color: var(--ink);
 }
 
 .search:focus-visible,
@@ -143,7 +176,8 @@ img {
 .card {
     display: block;
     overflow: hidden;
-    border-radius: 0.75rem;
+    padding: 0.6rem 0.6rem 0; /* white border, like a printed photo */
+    border-radius: 2px;
     background: var(--card);
     box-shadow: var(--shadow);
     color: var(--text);
@@ -161,17 +195,20 @@ img {
     display: grid;
     place-items: center;
     aspect-ratio: 4 / 3;
-    background: var(--rule);
+    background: repeating-linear-gradient(transparent 0 1.9rem, var(--rule) 1.9rem 2rem), var(--paper); /* lined page */
     color: var(--accent);
+    font-family: var(--hand);
     font-size: 5rem;
     line-height: 1;
 }
 
 .card-title {
     margin: 0;
-    padding: 0.9rem 1rem 1.1rem;
-    font-size: 1.25rem;
+    padding: 0.6rem 0.4rem 0.8rem;
+    font-family: var(--hand);
+    font-size: 1.6rem;
     font-weight: normal;
+    line-height: 1.2;
 }
 
 .card:hover,
@@ -209,10 +246,24 @@ img {
     text-decoration: underline;
 }
 
-.recipe h1 {
-    margin: 0;
-    font-size: 2rem;
+.recipe h1,
+.recipe h2,
+.recipe h3 {
+    font-family: var(--hand);
+    font-weight: normal;
     line-height: 1.2;
+}
+
+/* Plain paper behind everything you read while cooking. */
+.recipe section {
+    background: var(--paper);
+}
+
+.recipe h1 {
+    margin: 0 0 0.5rem;
+    padding-bottom: 0.25rem;
+    border-bottom: 2px solid var(--ink);
+    font-size: 2.5rem;
 }
 
 .chef {
@@ -227,7 +278,7 @@ img {
 
 .recipe h3 {
     margin: 1.25rem 0 0.5rem;
-    font-size: 1.125rem;
+    font-size: 1.45rem;
 }
 
 .notes {
@@ -237,7 +288,9 @@ img {
 .photo {
     width: 100%;
     height: auto;
-    border-radius: 0.75rem;
+    border: 0.6rem solid var(--card);
+    border-radius: 2px;
+    box-shadow: var(--shadow);
 }
 
 .recipe h2 {
@@ -245,7 +298,7 @@ img {
     padding-bottom: 0.25rem;
     border-bottom: 2px solid var(--rule);
     color: var(--accent);
-    font-size: 1.35rem;
+    font-size: 1.9rem;
 }
 
 .ingredients,
@@ -257,6 +310,12 @@ img {
 .ingredients li,
 .steps li {
     margin-bottom: 0.5rem;
+}
+
+/* Ruled lines, like the journal's ingredient list. */
+.ingredients li {
+    padding-bottom: 0.35rem;
+    border-bottom: 1px solid var(--rule);
 }
 
 .steps li::marker {
@@ -282,12 +341,23 @@ img {
 /* ---------- Wider screens ---------- */
 
 @media (min-width: 40rem) {
+    .page {
+        margin: 0 1.5rem 3rem 2rem;
+        padding: 2rem 2.5rem 4rem 3.5rem;
+    }
+
     .gallery {
         grid-template-columns: repeat(2, 1fr);
     }
 
     .site-title {
-        font-size: 3rem;
+        font-size: 3.25rem;
+    }
+}
+
+@media (min-width: 72rem) {
+    .page {
+        margin-inline: auto;
     }
 }
 
@@ -298,6 +368,6 @@ img {
     }
 
     .recipe h1 {
-        font-size: 2.75rem;
+        font-size: 3.25rem;
     }
 }
