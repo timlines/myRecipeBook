@@ -7,7 +7,7 @@ import { formatIngredient } from './measurements.js';
 import { findRecipes } from './search.js';
 
 const BOOK_PATH = 'data/recipes.json';
-const SITE_NAME = 'myRecipeBook';
+const SITE_NAME = "Kaylee's Recipes";
 
 const container = document.getElementById('app');
 const filters = { text: '', category: '' }; // remembered when returning from a recipe

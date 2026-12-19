@@ -1,4 +1,8 @@
-# myRecipeBook
+# Kaylee's Recipes
+
+*A Cooking Journal*
+
+The repository keeps its original name, `myRecipeBook`.
 
 A simple, mobile-friendly digital cookbook designed to store, organize, preserve, and access family recipes without advertisements or unnecessary distractions.
 
@@ -14,7 +18,7 @@ A simple, mobile-friendly digital cookbook designed to store, organize, preserve
 
 ## Product Design Philosophy
 
-myRecipeBook is a digital cookbook, not a recipe blog or social media platform.
+Kaylee's Recipes is a digital cookbook, not a recipe blog or social media platform.
 
 The application prioritizes simplicity, accessibility, food photography, and immediate access to recipes.
 
