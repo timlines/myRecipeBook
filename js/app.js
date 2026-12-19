@@ -47,6 +47,7 @@ function editorBar(book) {
     if (!book.live) {
         bar.append(element('p', 'Showing the saved copy. Editing is unavailable right now.'));
     } else if (isSignedIn()) {
+        bar.classList.add('signed-in');
         bar.append(link('Add a recipe', '#/new', 'primary'), link('Manage', '#/manage'), button('Sign out', 'secondary', async () => {
             await signOut();
             showCurrentPage();
