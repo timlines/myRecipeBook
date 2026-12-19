@@ -156,6 +156,9 @@ img {
     color: var(--ink);
 }
 
+a:focus-visible,
+button:focus-visible,
+.field :focus-visible,
 .search:focus-visible,
 .category:focus-visible {
     outline: 3px solid var(--accent);
@@ -321,6 +324,170 @@ img {
 .steps li::marker {
     color: var(--accent);
     font-weight: bold;
+}
+
+/* ---------- Editing ---------- */
+
+.editor-bar,
+.actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.75rem 1.25rem;
+}
+
+.editor-bar {
+    justify-content: center;
+    margin-top: 2.5rem;
+}
+
+.primary,
+.secondary,
+.danger {
+    min-height: 2.75rem;
+    padding: 0.4rem 1.1rem;
+    border: 1px solid var(--accent);
+    border-radius: 0.5rem;
+    background: var(--card);
+    color: var(--accent);
+    font: inherit;
+    text-decoration: none;
+    cursor: pointer;
+}
+
+.primary {
+    background: var(--accent);
+    color: var(--card);
+}
+
+.danger {
+    border-color: #9b2c1f;
+    color: #9b2c1f;
+}
+
+.primary:disabled,
+.secondary:disabled,
+.danger:disabled {
+    opacity: 0.55;
+    cursor: wait;
+}
+
+.edit-link {
+    float: right;
+    padding: 0.5rem 0;
+}
+
+.form,
+.manage {
+    display: grid;
+    gap: 1.25rem;
+    max-width: 40rem;
+    margin: 0 auto;
+}
+
+.form h1,
+.manage h1,
+.manage h2 {
+    margin: 0;
+    font-family: var(--hand);
+    font-weight: normal;
+    line-height: 1.2;
+}
+
+.manage section {
+    display: grid;
+    gap: 1rem;
+    margin-top: 1rem;
+}
+
+.manage .form {
+    width: 100%;
+}
+
+.field {
+    display: block;
+    min-width: 0;
+}
+
+.field-label {
+    display: block;
+    font-family: var(--hand);
+    font-size: 1.3rem;
+}
+
+.hint {
+    display: block;
+    color: var(--muted);
+    font-size: 1rem;
+}
+
+.field input,
+.field select,
+.field textarea {
+    width: 100%;
+    min-height: 2.75rem;
+    padding: 0.5rem 0.75rem;
+    border: 1px solid var(--muted);
+    border-radius: 0.5rem;
+    background: var(--card);
+    color: var(--text);
+    font: inherit;
+}
+
+.group {
+    display: grid;
+    gap: 0.75rem;
+    min-width: 0;
+    margin: 0 0 1rem;
+    padding: 1rem;
+    border: 1px solid var(--rule);
+    border-radius: 0.5rem;
+}
+
+.group:only-child .remove-group {
+    display: none;
+}
+
+.form > button,
+.manage section > button,
+.group > button,
+.photo-box > button {
+    justify-self: start;
+}
+
+.photo-box .photo {
+    max-height: 20rem;
+    margin-bottom: 0.75rem;
+    object-fit: cover;
+}
+
+.problem {
+    margin: 0;
+    color: #9b2c1f;
+    white-space: pre-line;
+}
+
+.problem:empty {
+    display: none;
+}
+
+.category-list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.category-list li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.5rem 0;
+    border-bottom: 1px solid var(--rule);
+}
+
+.category-list span {
+    flex: 1 1 9rem;
 }
 
 /* ---------- Errors ---------- */

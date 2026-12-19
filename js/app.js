@@ -1,38 +1,22 @@
 // Single-page cookbook. The URL hash decides what to show:
 //   (no hash)         -> recipe gallery with search and categories
 //   #cloud-biscuits   -> that recipe's details
+//   #/new, #/edit/cloud-biscuits, #/manage, #/login -> pages for the cookbook's editors
 // Hash links work on any static host (Vercel included) with no server routing,
 // and the browser's Back button returns to the gallery for free.
+import { forgetBook, loadBook, photoSource } from './book.js';
+import { button, element, link } from './dom.js';
+import { loginPage, recipeForm } from './editor.js';
+import { managePage } from './manage.js';
 import { formatIngredient } from './measurements.js';
 import { findRecipes } from './search.js';
+import { isSignedIn, signOut } from './supabase.js';
 
-const BOOK_PATH = 'data/recipes.json';
 const SITE_NAME = "Kaylee's Recipes";
 
 const container = document.getElementById('app');
 const filters = { text: '', category: '' }; // remembered when returning from a recipe
-let bookPromise; // the book is fetched once, then reused
-
-async function fetchBook() {
-    const response = await fetch(BOOK_PATH);
-    if (!response.ok) {
-        throw new Error(`Could not load the cookbook (HTTP ${response.status}).`);
-    }
-    return response.json();
-}
-
-function loadBook() {
-    bookPromise ??= fetchBook();
-    return bookPromise;
-}
-
-// Small helper: create an element with text. textContent never interprets HTML.
-function element(tag, text, className) {
-    const node = document.createElement(tag);
-    if (text !== undefined) node.textContent = text;
-    if (className) node.className = className;
-    return node;
-}
+let visit = 0; // counts page changes, so a slow page cannot replace a newer one
 
 // The recipe's photo, or its first letter when there is no photo or it fails to load.
 function cardPhoto(recipe) {
@@ -44,20 +28,38 @@ function cardPhoto(recipe) {
     photo.alt = ''; // decorative here: the title below names the recipe
     photo.loading = 'lazy';
     photo.addEventListener('error', () => photo.replaceWith(placeholder));
-    photo.src = `images/${recipe.photo}`;
+    photo.src = photoSource(recipe.photo);
     return photo;
 }
 
 function recipeCard(recipe) {
-    const link = element('a', undefined, 'card');
-    link.href = `#${encodeURIComponent(recipe.id)}`;
-    link.append(cardPhoto(recipe), element('h2', recipe.title, 'card-title'));
+    const card = link(undefined, `#${encodeURIComponent(recipe.id)}`, 'card');
+    card.append(cardPhoto(recipe), element('h2', recipe.title, 'card-title'));
     const item = element('li');
-    item.append(link);
+    item.append(card);
     return item;
 }
 
-function renderGallery({ categories, recipes }) {
+// Sign-in links for readers, editing links for editors.
+function editorBar(book) {
+    const bar = element('nav', undefined, 'editor-bar');
+    bar.setAttribute('aria-label', 'Editing');
+    if (!book.live) {
+        bar.append(element('p', 'Showing the saved copy. Editing is unavailable right now.'));
+    } else if (isSignedIn()) {
+        bar.append(link('Add a recipe', '#/new', 'primary'), link('Manage', '#/manage'), button('Sign out', 'secondary', async () => {
+            await signOut();
+            showCurrentPage();
+        }));
+    } else {
+        bar.append(link('Sign in to edit', '#/login'));
+    }
+    return bar;
+}
+
+function renderGallery(book) {
+    const { categories, recipes } = book;
+    if (!categories.includes(filters.category)) filters.category = ''; // it may have been renamed
     const search = element('input', undefined, 'search');
     search.type = 'search';
     search.placeholder = 'Search recipes or ingredients';
@@ -80,8 +82,7 @@ function renderGallery({ categories, recipes }) {
     // Empty categories are left out so every button leads somewhere.
     const used = categories.filter((name) => recipes.some((recipe) => recipe.category === name));
     for (const name of ['', ...used]) {
-        const chip = element('button', name || 'All', 'category');
-        chip.type = 'button';
+        const chip = button(name || 'All', 'category');
         chip.setAttribute('aria-pressed', String(filters.category === name));
         chip.addEventListener('click', () => {
             filters.category = name;
@@ -98,7 +99,7 @@ function renderGallery({ categories, recipes }) {
 
     showMatches();
     document.title = SITE_NAME;
-    container.replaceChildren(element('h1', 'Recipes', 'visually-hidden'), search, chips, message, list);
+    container.replaceChildren(element('h1', 'Recipes', 'visually-hidden'), search, chips, message, list, editorBar(book));
 }
 
 function ingredientSection(groups) {
@@ -113,9 +114,8 @@ function ingredientSection(groups) {
     return section;
 }
 
-function renderRecipe(recipe) {
-    const back = element('a', '← All recipes', 'back-link');
-    back.href = '#';
+function renderRecipe(recipe, canEdit) {
+    const back = link('← All recipes', '#', 'back-link');
 
     const header = element('header', undefined, 'recipe-header');
     header.append(element('h1', recipe.title));
@@ -123,13 +123,15 @@ function renderRecipe(recipe) {
     if (recipe.yield) header.append(element('p', `Yield: ${recipe.yield}`, 'yield'));
 
     const article = element('article', undefined, 'recipe');
-    article.append(back, header);
+    article.append(back);
+    if (canEdit) article.append(link('Edit', `#/edit/${recipe.id}`, 'edit-link'));
+    article.append(header);
 
     if (recipe.photo) {
         const photo = element('img', undefined, 'photo');
         photo.alt = recipe.title;
         photo.addEventListener('error', () => photo.remove());
-        photo.src = `images/${recipe.photo}`;
+        photo.src = photoSource(recipe.photo);
         article.append(photo);
     }
 
@@ -145,8 +147,7 @@ function renderRecipe(recipe) {
         article.append(notes);
     }
     if (/^https?:\/\//i.test(recipe.sourceUrl)) { // never link to anything but a web page
-        const source = element('a', 'Original recipe');
-        source.href = recipe.sourceUrl;
+        const source = link('Original recipe', recipe.sourceUrl);
         source.rel = 'noopener noreferrer';
         article.append(source);
     }
@@ -158,29 +159,43 @@ function renderRecipe(recipe) {
 function renderError(message) {
     const box = element('div', undefined, 'error');
     box.setAttribute('role', 'alert');
-    const back = element('a', 'Back to all recipes', 'back-link');
-    back.href = '#';
-    box.append(element('p', 'Sorry, something could not be loaded.'), element('p', message), back);
+    box.append(element('p', 'Sorry, something could not be loaded.'), element('p', message),
+        link('Back to all recipes', '#', 'back-link'));
     container.replaceChildren(box);
 }
 
+function findRecipe(book, id) {
+    const recipe = book.recipes.find((item) => item.id === id);
+    if (!recipe) throw new Error(`There is no recipe called "${id}".`);
+    return recipe;
+}
+
+function renderEditorPage(route, book) {
+    if (!book.live) throw new Error('Editing is unavailable right now. Please try again later.');
+    if (!isSignedIn()) return container.replaceChildren(loginPage(showCurrentPage));
+    const [, page, id] = route.split('/');
+    if (page === 'login') location.hash = '#';
+    else if (page === 'new') container.replaceChildren(recipeForm(book));
+    else if (page === 'edit') container.replaceChildren(recipeForm(book, findRecipe(book, id)));
+    else if (page === 'manage') container.replaceChildren(managePage(book, showCurrentPage));
+    else throw new Error('There is no page here.');
+    document.title = SITE_NAME;
+}
+
 async function showCurrentPage() {
+    const thisVisit = visit += 1;
     try {
-        const recipeId = decodeURIComponent(location.hash.slice(1));
+        const route = decodeURIComponent(location.hash.slice(1));
         const book = await loadBook();
-        if (!recipeId) {
-            renderGallery(book);
-        } else {
-            const recipe = book.recipes.find((item) => item.id === recipeId);
-            if (!recipe) {
-                throw new Error(`There is no recipe called "${recipeId}".`);
-            }
-            renderRecipe(recipe);
-        }
+        if (thisVisit !== visit) return;
+        if (!route) renderGallery(book);
+        else if (route.startsWith('/')) renderEditorPage(route, book);
+        else renderRecipe(findRecipe(book, route), book.live && isSignedIn());
         window.scrollTo(0, 0);
     } catch (error) {
+        if (thisVisit !== visit) return;
         console.error(error);
-        bookPromise = undefined; // allow a retry on the next navigation
+        forgetBook(); // allow a retry on the next navigation
         renderError(error.message);
     }
 }

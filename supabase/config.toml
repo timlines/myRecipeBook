@@ -1,0 +1,6 @@
+# Supabase settings kept under version control. The hosted project is the source of truth for now.
+project_id = "opqnqbwxkcldbpnjraiz"
+
+[auth]
+# No public registration. Accounts are created in the Supabase dashboard.
+enable_signup = false

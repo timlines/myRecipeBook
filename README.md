@@ -127,19 +127,21 @@ Ingredients such as "salt to taste" must be supported.
 
 ## Architectural Constraints
 
-The initial application will use a static, dependency-free architecture.
+The application is a static, dependency-free site. Supabase (Free plan) stores recipes and photos and handles sign-in.
 
 The application should:
 
-- Require no backend server.
-- Require no database.
+- Require no backend server of our own. The browser talks to Supabase directly.
+- Let anyone read recipes, and only listed editors change them. Database permissions enforce this.
+- Keep working as a read-only cookbook when Supabase is unavailable, using `data/recipes.json`.
+- Never store secret keys or database passwords in the repository.
 - Require no frontend framework.
 - Require no package manager.
 - Require no build process.
 - Avoid unnecessary third-party dependencies.
 - Avoid recurring infrastructure costs wherever possible.
 - Keep recipe data portable and human-readable.
-- Support core functionality without external APIs.
+- Support reading recipes without external APIs.
 - Remain maintainable as a small family cookbook containing fewer than 100 recipes initially.
 
 Additional infrastructure should only be introduced when a demonstrated product requirement justifies it.
@@ -154,7 +156,8 @@ Additional infrastructure should only be introduced when a demonstrated product 
 | `js/`               | Application logic                 |
 | `js/app.js`         | Primary application logic         |
 | `data/`             | Recipe data                       |
-| `data/recipes.json` | Categories and recipe collection  |
+| `data/recipes.json` | Bundled read-only copy of the cookbook |
+| `supabase/migrations/` | Database tables, permissions and photo storage |
 | `fonts/`            | Free heading font and its license |
 | `scripts/`          | Recipe import tool                |
 | `docs/recipe-format.md` | Recipe file format            |
@@ -165,6 +168,14 @@ Additional infrastructure should only be introduced when a demonstrated product 
 | `.gitignore`        | Git exclusion rules               |
 
 The project structure may evolve incrementally as functionality is implemented.
+
+## Supabase
+
+- `js/config.js` holds the project URL and publishable key. Both are public by design.
+- Database changes are SQL files in `supabase/migrations/`. Never edit one after it has been applied; add a new one.
+- Public registration stays off. Create accounts in the dashboard, then add each one to the `editors` table.
+- Free projects pause after a quiet week. The site then shows the bundled copy until the project is restored.
+- To refresh the bundled copy, use Manage, then Download all recipes, and commit the file as `data/recipes.json`. Photos added in the app are stored only in Supabase.
 
 ## Design References
 
@@ -194,7 +205,7 @@ The MVP is complete when:
 - Ingredient measurements scale correctly.
 - Recipes can be printed using the selected batch size.
 - The application works on mobile and desktop browsers.
-- Core functionality requires no backend or database.
+- Reading recipes works without the database.
 - Measurement calculations have been tested and verified.
 
 ## Hosting and Deployment
@@ -231,8 +242,6 @@ Vercel's free-tier availability and usage limits are subject to future changes. 
 
 ## Outstanding Decisions
 
-- Public or private family access.
-- Recipe creation and editing workflow.
 - Final batch size options.
 - Final visual design and color palette.
 - Optional screen wake lock while cooking.
