@@ -37,6 +37,12 @@ test('Mistakes are caught before a recipe is published', () => {
     assert.match(errorsAfter((r) => { r.ingredientGroups = [null]; r.instructions = [3]; }), /group 1[\s\S]*instruction 1/);
 });
 
+test('A recipe without directions is allowed, with a note', () => {
+    const { errors, warnings } = checkRecipe({ ...example, instructions: [] }, book.categories);
+    assert.deepEqual(errors, []);
+    assert.match(warnings.join(), /no directions yet/);
+});
+
 test('Search matches titles and ingredients, within a category', () => {
     const titles = (filters) => findRecipes([example], filters).map((recipe) => recipe.title);
     assert.deepEqual(titles({}), ['Cloud Biscuits']);

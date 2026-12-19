@@ -18,7 +18,7 @@ Include every field. If the recipe doesn't have something, leave it as `""`.
 | `sourceUrl` | | Link to the original, starting with `https://` |
 | `notes` | | Tips or comments written on the original |
 | `ingredientGroups` | Yes | One or more groups, each with a `name` and `ingredients` |
-| `instructions` | Yes | One step per entry, in order, without step numbers |
+| `instructions` | | One step per entry, in order, without step numbers. Use `[]` if the original has none. |
 | `needsReview` | | One entry per open question. Use `[]` when there are none. |
 
 Categories: Appetizers, Breads, Breakfast, Main Dishes, Soups & Salads, Sides, Desserts, Other.

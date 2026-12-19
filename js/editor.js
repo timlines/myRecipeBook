@@ -95,7 +95,9 @@ export function recipeForm(book, original) {
     const steps = field('Instructions', 'textarea', { value: start.steps, rows: 8 }, 'One step per line');
     const notes = field('Notes', 'textarea', { value: start.notes, rows: 3 });
     const source = field('Link to original', 'input', { type: 'url', value: start.sourceUrl, placeholder: 'https://' });
-    [title, category, steps].forEach(markRequired);
+    // Some family recipes came in without directions. They can still be edited before those are added.
+    const needsSteps = !original || original.instructions.length > 0;
+    [title, category, ...(needsSteps ? [steps] : [])].forEach(markRequired);
 
     // ---------- Photo ----------
     let photoName = original?.photo ?? '';
@@ -164,7 +166,7 @@ export function recipeForm(book, original) {
             !title.control.value.trim() && [title.control, 'Enter a recipe name.'],
             !category.control.value && [category.control, 'Choose a category.'],
             !ingredients.some((box) => box.value.trim()) && [ingredients[0], 'Add at least one ingredient.'],
-            !steps.control.value.trim() && [steps.control, 'Add at least one step.'],
+            needsSteps && !steps.control.value.trim() && [steps.control, 'Add at least one step.'],
             link && !/^https?:\/\/\S+$/i.test(link) && [source.control, 'Enter a full link that starts with https://'],
         ].filter(Boolean);
     }

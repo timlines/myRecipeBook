@@ -69,7 +69,7 @@ export function checkRecipe(recipe, categories) {
             checkIngredient(ingredient, `${label}, ingredient ${position + 1}`, errors, warnings));
     });
 
-    if (!listOf('instructions').length) errors.push('needs at least one instruction');
+    if (!listOf('instructions').length) warnings.push('has no directions yet');
     listOf('instructions').forEach((step, index) => {
         if (!isFilled(step)) errors.push(`instruction ${index + 1} must be text`);
     });

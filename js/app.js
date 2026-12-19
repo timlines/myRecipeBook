@@ -139,7 +139,7 @@ function renderRecipe(recipe, canEdit) {
     const instructions = element('section');
     const stepList = element('ol', undefined, 'steps');
     stepList.append(...recipe.instructions.map((step) => element('li', step)));
-    instructions.append(element('h2', 'Instructions'), stepList);
+    instructions.append(element('h2', 'Instructions'), recipe.instructions.length ? stepList : element('p', 'No directions yet.'));
     article.append(ingredientSection(recipe.ingredientGroups), instructions);
 
     if (recipe.notes) {
