@@ -159,7 +159,8 @@ Additional infrastructure should only be introduced when a demonstrated product 
 | `data/recipes.json` | Bundled read-only copy of the cookbook |
 | `supabase/migrations/` | Database tables, permissions and photo storage |
 | `fonts/`            | Free heading font and its license |
-| `scripts/`          | Recipe import tool                |
+| `scripts/`          | Recipe import, agent access and checks |
+| `docs/agent-access.md` | How an AI agent reads and edits the live cookbook |
 | `docs/recipe-format.md` | Recipe file format            |
 | `images/`           | Recipe photographs                |
 | `docs/`             | Project documentation             |
@@ -173,6 +174,7 @@ The project structure may evolve incrementally as functionality is implemented.
 
 - `js/config.js` holds the project URL and publishable key. Both are public by design.
 - Database changes are SQL files in `supabase/migrations/`. Never edit one after it has been applied; add a new one.
+- An AI agent works through its own editor account, never the secret key. See `docs/agent-access.md`.
 - Public registration stays off. Create accounts in the dashboard, then add each one to the `editors` table.
 - Free projects pause after a quiet week. The site then shows the bundled copy until the project is restored.
 - To refresh the bundled copy, use Manage, then Download all recipes, and commit the file as `data/recipes.json`. Photos added in the app are stored only in Supabase.
