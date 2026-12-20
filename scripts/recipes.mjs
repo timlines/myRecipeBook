@@ -3,7 +3,6 @@
 //   node scripts/recipes.mjs show <id>          print one recipe
 //   node scripts/recipes.mjs refresh            save the live cookbook to imports/live.json
 //   node scripts/recipes.mjs run <batch.json>   back up, show every change, ask once, then make them
-//   node scripts/recipes.mjs delete <id>        back up, then delete one recipe after its own yes
 // Batches are described in docs/agent-access.md. Changes need the agent's login in .env.agent.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, relative, resolve, isAbsolute } from 'node:path';
@@ -11,8 +10,8 @@ import { createInterface } from 'node:readline/promises';
 import { fileURLToPath } from 'node:url';
 import { parseEnv } from 'node:util';
 import { findRecipes } from '../js/search.js';
-import { signIn, signOut } from '../js/supabase.js';
-import { applyPlan, deleteOne, describePlan, fetchPhoto, ownPhoto, planBatch, readCookbook } from './recipe-actions.mjs';
+import { signOut } from '../js/supabase.js';
+import { applyPlan, describePlan, planBatch, readCookbook, signInAgent } from './recipe-actions.mjs';
 
 const toJson = (value) => `${JSON.stringify(value, null, 2)}\n`;
 
@@ -52,19 +51,18 @@ export async function main(args, { root, log = console.log, ask = process.stdin.
         if (!existsSync(path)) throw new Error('The agent login file .env.agent is missing.');
         const { AGENT_EMAIL, AGENT_PASSWORD } = parseEnv(readFileSync(path, 'utf8').replace(/^\uFEFF/, ''));
         if (!AGENT_EMAIL || !AGENT_PASSWORD) throw new Error('.env.agent needs AGENT_EMAIL and AGENT_PASSWORD.');
-        await signIn(AGENT_EMAIL, AGENT_PASSWORD);
+        await signInAgent(AGENT_EMAIL, AGENT_PASSWORD);
     }
     function saveLive(book) {
         mkdirSync(imports, { recursive: true });
         writeFileSync(join(imports, 'live.json'), toJson(book));
     }
     // A backup is also a valid import file for the app's Manage page.
-    function backUp(book, photos = []) {
+    function backUp(book) {
         const folder = join(imports, 'backups', new Date().toISOString().replace(/[:.]/g, '-'));
         mkdirSync(folder, { recursive: true });
         const path = join(folder, 'recipes.json');
         writeFileSync(path, toJson(book));
-        for (const [name, bytes] of photos) writeFileSync(join(folder, name), bytes);
         if (readJson(path).recipes.length !== book.recipes.length) throw new Error('The backup did not save properly, so nothing was changed.');
         log(`Backed up ${book.recipes.length} recipes to ${relative(root, path)}`);
     }
@@ -105,14 +103,19 @@ export async function main(args, { root, log = console.log, ask = process.stdin.
         const batchPath = resolve(rest[0]);
         const batch = readJson(batchPath);
         const photos = readPhotos(batch, batchPath);
-        const book = await readCookbook();
-        backUp(book);
-        const plan = planBatch(batch, book, photos);
-        log(`\n${describePlan(plan)}`);
-        if (plan.problems.length) { log('\nNothing was changed. Fix the problems above first.'); return 1; }
-        if (!plan.count) { log('\nNothing to change.'); saveLive(book); return 0; }
-        if (!await approved(plan.code, `Make these ${plan.count} change(s)?`)) return 2;
-
+        let plan;
+        for (let settled = false; !settled;) {
+            const book = await readCookbook();
+            backUp(book);
+            plan = planBatch(batch, book, photos);
+            log(`\n${describePlan(plan)}`);
+            if (plan.problems.length) { log('\nNothing was changed. Fix the problems above first.'); return 1; }
+            if (!plan.count) { log('\nNothing to change.'); saveLive(book); return 0; }
+            if (!await approved(plan.code, `Make these ${plan.count} change(s)?`)) return 2;
+            // Only the plan that was shown may run. If the cookbook moved on meanwhile, show the new plan and ask again.
+            settled = planBatch(batch, await readCookbook(), photos).code === plan.code;
+            if (!settled) log('\nThe cookbook changed while you were deciding, so nothing was done. Here is the new plan.');
+        }
         await login();
         let results;
         try {
@@ -127,24 +130,7 @@ export async function main(args, { root, log = console.log, ask = process.stdin.
         saveLive(await readCookbook());
         return count('failed') ? 1 : 0;
     }
-    if (command === 'delete' && rest.length === 1) {
-        const book = await readCookbook();
-        const recipe = book.recipes.find(({ id }) => id === rest[0]);
-        if (!recipe) throw new Error(`There is no recipe called ${rest[0]}.`);
-        const updatedAt = book.updatedAt[recipe.id];
-        const photo = ownPhoto(recipe, book);
-        backUp(book, photo ? [[photo, await fetchPhoto(photo)]] : []);
-        log(`\nDELETE ${recipe.title} (${recipe.id})${photo ? ' and its photo' : ''}`);
-        const code = `delete-${recipe.id}-${updatedAt.replace(/\D/g, '')}`;
-        if (!await approved(code, `Delete ${recipe.title} from the live cookbook?`)) return 2;
-        await login();
-        let photoGone;
-        try { photoGone = await deleteOne(recipe.id, updatedAt, photo); } finally { await signOut(); }
-        log(`Deleted ${recipe.title}.${photoGone ? '' : ` Its photo file ${photo} could not be removed from storage.`}`);
-        saveLive(await readCookbook());
-        return 0;
-    }
-    log('Use: list [words] | show <id> | refresh | run <batch.json> | delete <id>');
+    log('Use: list [words] | show <id> | refresh | run <batch.json>');
     return 1;
 }
 

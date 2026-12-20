@@ -1,4 +1,4 @@
-// Everything an agent may do to the live cookbook: read it, plan a batch, apply it, delete one recipe.
+// Everything an agent may do to the live cookbook: read it, plan a batch, and apply it. It cannot delete.
 // recipes.mjs is the command line on top. Nothing here reads files or asks questions, so other tools can reuse it.
 // Supabase is the only source. This never falls back to the copy bundled with the site.
 import { createHash } from 'node:crypto';
@@ -6,7 +6,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { addCategory, renameCategory, toRecipe, toRow } from '../js/book.js';
 import { toLine } from '../js/ingredient-text.js';
 import { checkRecipe } from '../js/recipe-format.js';
-import { deletePhoto, photoUrl, readRows, uploadPhoto, writeRows } from '../js/supabase.js';
+import { readRows, signIn, signOut, uploadPhoto, writeRows } from '../js/supabase.js';
 
 const UPLOADED = 'upload-'; // the app's prefix for photos kept in Supabase
 const MAX_PHOTO_BYTES = 2097152; // the storage bucket refuses anything larger
@@ -21,6 +21,17 @@ const COLUMNS = { sourceUrl: 'source_url', ingredientGroups: 'ingredient_groups'
 const same = isDeepStrictEqual;
 const byId = (id) => `recipes?id=eq.${encodeURIComponent(id)}`;
 const atVersion = (id, updatedAt) => `${byId(id)}&updated_at=eq.${encodeURIComponent(updatedAt)}`;
+
+// ---------- Signing in ----------
+
+// Refuses any account that could delete, so the database stays the one enforcing that rule.
+export async function signInAgent(email, password) {
+    await signIn(email, password);
+    const [editor] = await writeRows('editors?select=*', 'GET').catch(() => []); // reads its own row, signed in
+    if (editor?.can_delete === false) return;
+    await signOut();
+    throw new Error('This login is able to delete, or that could not be checked. Use the agent\'s own login.');
+}
 
 // ---------- Reading ----------
 
@@ -201,15 +212,24 @@ async function storePhoto(name, bytes) {
     }
 }
 
-// Carries out a plan. Nothing here can delete: a replaced photo's file stays in storage.
+// Carries out a plan. A replaced photo's old file stays in storage.
+// A photo is uploaded only after checking that its recipe can still be saved. If someone gets in between,
+// the unused file is named in the results, because the agent may not delete it.
 // Returns [{ title, result: 'saved' | 'skipped' | 'failed', reason }]. Stops early if the connection is lost.
 export async function applyPlan(plan, photos = new Map(), report = () => {}) {
     if (plan.problems.length) throw new Error('This batch has problems, so nothing was changed.');
     const results = [];
     const record = (title, result, reason = '') => { const entry = { title, result, reason }; results.push(entry); report(entry); };
 
+    let uploaded; // the photo stored for the change in progress
+    async function addPhoto(name, bytes, stillGood) {
+        if (!await stillGood()) throw new Error('The recipe changed just now.');
+        await storePhoto(name, bytes);
+        uploaded = name;
+    }
     // Runs one change. If it fails, the live recipe decides what really happened.
     async function attempt(title, action, recheck) {
+        uploaded = '';
         try {
             await action();
             record(title, 'saved');
@@ -217,7 +237,9 @@ export async function applyPlan(plan, photos = new Map(), report = () => {}) {
             let connected = Boolean(error.status);
             let verdict;
             if (recheck) try { verdict = await recheck(); connected = true; } catch { /* still offline */ }
-            record(title, ...(verdict ?? ['failed', error.message]));
+            const [result, reason = ''] = verdict ?? ['failed', error.message];
+            const unused = uploaded && result === 'skipped' ? `; its photo ${uploaded} was stored but is not used` : '';
+            record(title, result, reason + unused);
             return connected;
         }
         return true;
@@ -225,7 +247,7 @@ export async function applyPlan(plan, photos = new Map(), report = () => {}) {
     const steps = [
         ...plan.categories.map((name, index) => () => attempt(`category ${name}`, () => addCategory(name, plan.nextPosition + index))),
         ...plan.add.map((recipe) => () => attempt(recipe.title, async () => {
-            if (recipe.photo) await storePhoto(recipe.photo, photos.get(recipe.id));
+            if (recipe.photo) await addPhoto(recipe.photo, photos.get(recipe.id), async () => !await readOne(recipe.id));
             await writeRows('recipes', 'POST', toRow(recipe)); // adds only: an existing recipe is refused, never replaced
         }, async () => {
             const now = await readOne(recipe.id);
@@ -234,8 +256,7 @@ export async function applyPlan(plan, photos = new Map(), report = () => {}) {
         })),
         ...plan.edit.map(({ id, title, updatedAt, after, changed }) => () => attempt(title, async () => {
             if (changed.includes('photo') && after.photo) {
-                if ((await readOne(id))?.updatedAt !== updatedAt) throw new Error('someone changed it');
-                await storePhoto(after.photo, photos.get(id));
+                await addPhoto(after.photo, photos.get(id), async () => (await readOne(id))?.updatedAt === updatedAt);
             }
             const changes = Object.fromEntries(changed.map((field) => [COLUMNS[field] ?? field, after[field]]));
             // The database compares the version and writes in one step, so an edit cannot slip in between.
@@ -258,24 +279,4 @@ export async function applyPlan(plan, photos = new Map(), report = () => {}) {
         }
     }
     return results;
-}
-
-// ---------- Deleting, always one named recipe ----------
-
-// Returns the uploaded photo that only this recipe uses, if there is one.
-export function ownPhoto(recipe, book) {
-    const shared = book.recipes.some((other) => other.id !== recipe.id && other.photo === recipe.photo);
-    return recipe.photo.startsWith(UPLOADED) && !shared ? recipe.photo : '';
-}
-
-export async function fetchPhoto(name) {
-    const response = await fetch(photoUrl(name), { signal: AbortSignal.timeout(60000) });
-    if (!response.ok) throw new Error(`The photo could not be backed up (HTTP ${response.status}), so nothing was deleted.`);
-    return new Uint8Array(await response.arrayBuffer());
-}
-
-// Deletes the recipe only if it is still the version that was shown. Returns false if its photo was left behind.
-export async function deleteOne(id, updatedAt, photo) {
-    await writeRows(atVersion(id, updatedAt), 'DELETE');
-    return !photo || deletePhoto(photo).then(() => true, () => false);
 }

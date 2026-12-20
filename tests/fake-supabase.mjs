@@ -1,6 +1,7 @@
 // A small stand-in for Supabase, so tests never touch the real cookbook.
-// It copies the behavior the agent relies on: filters, versions, sign-in, and ingredients with their keys rearranged.
-export function fakeSupabase({ recipes = [], categories = ['Breads', 'Desserts'], password = 'right' } = {}) {
+// It copies the behavior the agent relies on: filters, versions, sign-in, refused deletes,
+// and ingredients with their keys rearranged. The real delete rule is checked by supabase/tests/agent_access.sql.
+export function fakeSupabase({ recipes = [], categories = ['Breads', 'Desserts'], password = 'right', canDelete = false } = {}) {
     let clock = Date.UTC(2026, 11, 20);
     const stamp = () => new Date(clock += 1000).toISOString().replace('Z', '456+00:00');
     const rearrange = (value) => {
@@ -35,14 +36,14 @@ export function fakeSupabase({ recipes = [], categories = ['Breads', 'Desserts']
                 : reply({ error_code: 'invalid_credentials' }, 400);
         }
         if (pathname === '/auth/v1/logout') return reply({});
-        if (pathname === '/rest/v1/editors') return reply([{ user_id: 'agent' }]);
+        if (pathname === '/rest/v1/editors') return reply([{ user_id: 'agent', can_delete: canDelete }]);
         if (isWrite && headers.Authorization !== 'Bearer token') return reply({ code: '42501', message: 'not allowed' }, 401);
         if (isWrite) { const hook = fake.beforeWrite; fake.beforeWrite = null; hook?.(); }
 
         if (pathname.startsWith('/storage/')) {
             const name = pathname.split('/').pop();
             if (method === 'GET') return new Response(fake.photos.get(name));
-            if (method === 'DELETE') { fake.photos.delete(name); return reply({}); }
+            if (method === 'DELETE') return reply({ message: 'new row violates row-level security policy' }, 400);
             if (fake.photos.has(name)) return reply({ message: 'The resource already exists' }, 400);
             fake.photos.set(name, body);
             return reply({});
@@ -51,7 +52,7 @@ export function fakeSupabase({ recipes = [], categories = ['Breads', 'Desserts']
         const matches = (row) => [...searchParams].every(([key, value]) => !value.startsWith('eq.') || String(row[key]) === value.slice(3));
         const found = fake[table].filter(matches);
         if (method === 'GET') return reply(found);
-        if (method === 'DELETE') { fake[table] = fake[table].filter((row) => !matches(row)); return reply(found); }
+        if (method === 'DELETE') return reply([]); // the database quietly skips rows you may not delete
         const change = JSON.parse(body);
         if (method === 'PATCH') {
             const changed = new Map(found.map((row) => [row, table === 'recipes' ? store({ ...row, ...change }) : { ...row, ...change }]));

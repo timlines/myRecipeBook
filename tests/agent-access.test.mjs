@@ -3,9 +3,10 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { toRow } from '../js/book.js';
+import { deleteRecipe, toRow } from '../js/book.js';
 import { readImport } from '../js/manage.js';
-import { checkPhoto } from '../scripts/recipe-actions.mjs';
+import { deletePhoto } from '../js/supabase.js';
+import { checkPhoto, signInAgent } from '../scripts/recipe-actions.mjs';
 import { main } from '../scripts/recipes.mjs';
 import { fakeSupabase } from './fake-supabase.mjs';
 
@@ -80,12 +81,20 @@ test('Kaylee edited after the last read: her recipe is skipped and the rest go a
     assert.ok(fake.find('rolls'));
 });
 
-test('Kaylee edits after the yes: still skipped, and nothing of hers is lost', async () => {
-    const path = batch({ edit: [{ id: 'chili', updatedAt: version('chili'), set: { notes: 'Agent note' } }] });
-    assert.equal(await run(['run', path], () => { fake.personEdits('chili', { title: 'Kaylee’s Chili' }); return 'yes'; }), 0);
-    assert.match(output, /SKIPPED {2}chili \(someone changed it/);
+test('Kaylee edits after the yes: nothing runs, and the new plan needs its own yes', async () => {
+    const path = batch({ add: [recipe('rolls')], edit: [{ id: 'chili', updatedAt: version('chili'), set: { notes: 'Agent note' } }] });
+    const answers = ['yes', 'no'];
+    const answer = () => { if (answers.length === 2) fake.personEdits('chili', { title: 'Kaylee’s Chili' }); return answers.shift(); };
+    assert.equal(await run(['run', path], answer), 2);
+    assert.match(output, /changed while you were deciding[\s\S]*Kaylee’s Chili: someone changed it[\s\S]*Make these 1 change/);
+    assert.deepEqual(fake.writes(), []);
     assert.equal(fake.find('chili').title, 'Kaylee’s Chili');
-    assert.equal(fake.find('chili').notes, '');
+});
+
+test('An unrelated edit does not hold up an approved batch', async () => {
+    const path = batch({ add: [recipe('rolls')] });
+    assert.equal(await run(['run', path], () => { fake.personEdits('chili', { notes: 'hers' }); return 'yes'; }), 0);
+    assert.equal(output.match(/Make these/g).length, 1);
 });
 
 test('Kaylee edits at the very moment of saving: the database refuses the agent', async () => {
@@ -96,9 +105,10 @@ test('Kaylee edits at the very moment of saving: the database refuses the agent'
     assert.equal(fake.find('chili').notes, 'Kaylee’s note');
 });
 
-test('Adding never replaces a recipe, even one added after the yes', async () => {
+test('Adding never replaces a recipe, even one added at the moment of saving', async () => {
     const path = batch({ recipes: [recipe('chili', { notes: 'different' }), recipe('rolls')] });
-    await run(['run', path], () => { fake.recipes.push({ ...toRow(recipe('rolls', { notes: 'hers' })), updated_at: 'now' }); return 'yes'; });
+    fake.beforeWrite = () => fake.recipes.push({ ...toRow(recipe('rolls', { notes: 'hers' })), updated_at: 'now' });
+    await run(['run', path]);
     assert.match(output, /chili: already in the cookbook, and different/);
     assert.match(output, /SKIPPED {2}rolls \(someone added it first\)/);
     assert.equal(fake.find('rolls').notes, 'hers');
@@ -183,22 +193,46 @@ test('Without a terminal, only the code for the exact plan shown is accepted', a
     assert.ok(fake.find('rolls'));
 });
 
-test('Deleting names one recipe, needs its own yes, and keeps a copy with the photo', async () => {
-    assert.equal(await run(['delete', 'pie'], 'no'), 2);
-    assert.ok(fake.find('pie'));
-    assert.equal(await run(['delete', 'pie']), 0);
-    assert.match(output, /DELETE pie \(pie\) and its photo/);
-    assert.equal(fake.find('pie'), undefined);
-    assert.equal(fake.photos.size, 0);
-    assert.ok(fake.find('chili'));
-    assert.ok(readdirSync(join(root, 'imports/backups', backups().at(-1))).includes('upload-old.jpg'));
-    assert.equal(await run(['delete', 'chili', 'rolls']), 1); // one at a time
-    assert.ok(fake.find('chili'));
+test('The agent cannot delete', async () => {
+    assert.equal(await run(['delete', 'chili']), 1); // there is no such command
+    await signInAgent('agent@example.com', PASSWORD);
+    await assert.rejects(deleteRecipe({ id: 'chili', photo: '' }), /Nothing was changed/);
+    await assert.rejects(deletePhoto('upload-old.jpg'));
+    assert.ok(fake.find('chili') && fake.photos.has('upload-old.jpg'));
 });
 
-test('A recipe changed after the delete question is kept', async () => {
-    await assert.rejects(run(['delete', 'chili'], () => { fake.personEdits('chili', { notes: 'hers' }); return 'yes'; }));
+test('A login that could delete is refused before anything changes', async () => {
+    fake = fakeSupabase({ recipes: [toRow(recipe('chili'))], password: PASSWORD, canDelete: true });
+    globalThis.fetch = fake.fetch;
+    await assert.rejects(run(['run', batch({ add: [recipe('rolls')] })]), /able to delete/);
+    assert.deepEqual(fake.writes(), []);
+});
+
+test('Photos are never lost or duplicated when a batch is cut off and run again', async () => {
+    const path = batch({ add: [recipe('rolls'), recipe('buns')], photos: { rolls: 'a.jpg', buns: 'a.jpg' } }, { 'a.jpg': JPEG });
+    fake.offlineAfter = 3; // rolls is saved, and the photo for buns is stored without its recipe
+    await assert.rejects(run(['run', path]));
+    assert.equal(fake.photos.size, 3);
+    fake.offlineAfter = Infinity;
+    fake.offline = false;
+    await run(['run', path]);
+    assert.equal(fake.photos.size, 3); // the old photo, rolls and buns
+    for (const id of ['rolls', 'buns']) assert.ok(fake.photos.has(fake.find(id).photo));
+});
+
+test('A photo left unused by a last-second conflict is named, not hidden', async () => {
+    const path = batch({ edit: [{ id: 'chili', updatedAt: version('chili') }], photos: { chili: 'a.jpg' } }, { 'a.jpg': JPEG });
+    fake.beforeWrite = () => fake.personEdits('chili', { notes: 'hers' });
+    await run(['run', path]);
+    assert.match(output, /SKIPPED {2}chili \(someone changed it since it was last read; its photo upload-\w+\.jpg was stored but is not used\)/);
     assert.equal(fake.find('chili').notes, 'hers');
+});
+
+test('A hundred recipes take one yes', async () => {
+    const many = Array.from({ length: 100 }, (_, index) => recipe(`loaf-${index}`));
+    assert.equal(await run(['run', batch({ add: many })]), 0);
+    assert.equal(output.match(/Make these/g).length, 1);
+    assert.equal(fake.recipes.length, 102);
 });
 
 test('The password never appears in anything printed or saved', async () => {
