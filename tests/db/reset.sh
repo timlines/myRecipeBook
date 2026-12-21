@@ -4,6 +4,7 @@
 # Usage: [STOP_BEFORE=prefix] tests/db/reset.sh [seed.sql]
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
+export PGOPTIONS="-c client_min_messages=warning"
 PSQL="psql -h localhost -p ${PGPORT:-54329} -U postgres -v ON_ERROR_STOP=1 -q"
 $PSQL -d postgres -c "drop database if exists cookbook" -c "create database cookbook" 2>/dev/null
 $PSQL -d cookbook -f "$here/supabase-shim.sql"

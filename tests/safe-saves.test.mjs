@@ -138,6 +138,7 @@ test('31: the bundled copy is built from a visitor\'s view and never contains an
     const requests = [];
     const bundle = await buildBundle((address, options) => { requests.push(options?.headers ?? {}); return fake.fetch(address, options); });
     assert.deepEqual(bundle.recipes.map(({ id }) => id), ['pie']);
+    assert.ok(!Number.isNaN(Date.parse(bundle.builtAt)), 'the bundle is dated, so the site can say how old it is');
     assert.ok(requests.every((headers) => !headers.Authorization));
     // Even if an archived recipe were returned, nothing would be written.
     await assert.rejects(buildBundle(async (address) => new Response(JSON.stringify(

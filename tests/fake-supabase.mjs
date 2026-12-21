@@ -3,7 +3,9 @@
 // import) with their revision checks and error codes, visitors not seeing archived recipes, refused
 // deletes, sign-in, and ingredients with their keys rearranged. The real rules are tested against a
 // real database by tests/db/run.sh.
-export function fakeSupabase({ recipes = [], categories = ['Breads', 'Desserts'], password = 'right', agent = true, owner = false } = {}) {
+// history: false acts like the database before the history migration (no recipe_versions table).
+export function fakeSupabase({ recipes = [], categories = ['Breads', 'Desserts'], password = 'right', agent = true, owner = false,
+    history = true, versions = [] } = {}) {
     let clock = Date.UTC(2026, 11, 20);
     const stamp = () => new Date(clock += 1000).toISOString().replace('Z', '456+00:00');
     const rearrange = (value) => {
@@ -17,6 +19,7 @@ export function fakeSupabase({ recipes = [], categories = ['Breads', 'Desserts']
     const store = (row, revision = 1) => ({ ...row, ingredient_groups: rearrange(row.ingredient_groups), revision, updated_at: stamp() });
     const fake = {
         recipes: recipes.map((row) => ({ archived_at: null, ...store(row) })), photos: new Map(), log: [],
+        recipe_versions: versions.map((content, index) => ({ id: index + 1, content })), historyBroken: false,
         offlineAfter: Infinity, beforeWrite: null, loseAnswer: false,
         categories: categories.map((name, index) => ({ name, position: index + 1 })),
         // Someone else saves in the app, at any moment.
@@ -98,21 +101,28 @@ export function fakeSupabase({ recipes = [], categories = ['Breads', 'Desserts']
         }
         if (pathname.startsWith('/storage/')) {
             const name = pathname.split('/').pop();
-            if (method === 'GET') return new Response(fake.photos.get(name));
+            if (method === 'GET') return fake.photos.has(name) ? new Response(fake.photos.get(name)) : reply({ message: 'Object not found' }, 404);
             if (method === 'DELETE') return reply({ message: 'new row violates row-level security policy' }, 400);
             if (fake.photos.has(name)) return reply({ message: 'The resource already exists' }, 400);
             fake.photos.set(name, body);
             return reply({});
         }
         const table = pathname.split('/').pop();
+        if (table === 'recipe_versions') {
+            if (!history) return reply({ code: 'PGRST205', message: 'Could not find the table' }, 404);
+            if (fake.historyBroken) return reply({ message: 'server error' }, 500);
+            if (!signedIn) return reply([]); // only editors can read the history
+        }
         // Visitors never see archived recipes. Editors who are signed in do.
         const visible = (row) => table !== 'recipes' || signedIn || !row.archived_at;
+        const limit = Number(searchParams.get('limit') ?? Infinity);
+        const offset = Number(searchParams.get('offset') ?? 0);
         const matches = (row) => [...searchParams].every(([key, value]) => {
             if (value === 'is.null') return row[key] === null || row[key] === undefined;
             return !value.startsWith('eq.') || String(row[key]) === value.slice(3);
         });
         const found = fake[table].filter((row) => visible(row) && matches(row));
-        if (method === 'GET') return reply(found);
+        if (method === 'GET') return reply(found.slice(offset, offset + limit));
         // Recipes cannot be added, changed or deleted directly: only through the functions above.
         if (table === 'recipes') return reply({ code: '42501', message: 'permission denied for table recipes' }, 403);
         if (method === 'DELETE') return reply([]);

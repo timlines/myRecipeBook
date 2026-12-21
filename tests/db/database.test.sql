@@ -164,9 +164,9 @@ set local role anon;
 select pg_temp.expect_error($$update public.recipes set title = 'x' where id = 'pancakes'$$, '42501');
 select pg_temp.expect_error($$delete from public.recipes where id = 'pancakes'$$, '42501');
 reset role;
--- The service role keeps its Supabase table rights, so the never-delete rule is what stops it.
+-- The secret key has no delete right on recipes any more; the never-delete rule stands behind that.
 set local role service_role;
-select pg_temp.expect_error($$delete from public.recipes where id = 'pancakes'$$, 'never_deleted');
+select pg_temp.expect_error($$delete from public.recipes where id = 'pancakes'$$, '42501');
 reset role;
 -- Even the database owner cannot delete or truncate.
 select pg_temp.expect_error($$delete from public.recipes where id = 'pancakes'$$, 'never_deleted');
@@ -342,6 +342,34 @@ begin
     if n <> 0 then raise exception 'FAIL 20: the agent deleted a photo'; end if;
     perform pg_temp.ok(20, 'owners and the agent cannot delete photos');
 end $$;
+rollback;
+
+-- ---------- Codex HIGH-01: new editors are ordinary editors; an agent is never an owner ----------
+begin;
+insert into auth.users (id) values ('00000000-0000-0000-0000-0000000000ee');
+insert into public.editors (user_id) values ('00000000-0000-0000-0000-0000000000ee');
+do $$ begin
+    if (select is_owner or is_agent from public.editors where user_id = '00000000-0000-0000-0000-0000000000ee') then
+        raise exception 'FAIL 22: a new editor without flags became an owner or the agent';
+    end if;
+end $$;
+select pg_temp.expect_error($$update public.editors set is_owner = true where user_id = '00000000-0000-0000-0000-00000000000b'$$, '23514');
+select pg_temp.ok(22, 'a new editor is an ordinary editor by default, and the agent can never be an owner');
+rollback;
+
+-- ---------- Codex HIGH-05: the secret key cannot change recipes or history; photos cannot be deleted ----------
+begin;
+set local role service_role;
+select pg_temp.expect_error($$update public.recipes set notes = 'service' where id = 'pancakes'$$, '42501');
+select pg_temp.expect_error($$insert into public.recipe_versions (recipe_id, revision, content, origin, via) values ('x', 1, '{}', 'edit', 'web')$$, '42501');
+reset role;
+insert into storage.buckets (id, name, public) values ('recipe-photos', 'recipe-photos', true) on conflict do nothing;
+insert into storage.objects (bucket_id, name) values ('recipe-photos', 'keep-me.jpg');
+set local role service_role;
+select pg_temp.expect_error($$delete from storage.objects where name = 'keep-me.jpg'$$, 'never_deleted');
+reset role;
+select pg_temp.expect_error($$delete from storage.objects where name = 'keep-me.jpg'$$, 'never_deleted');
+select pg_temp.ok(23, 'the secret key cannot change recipes or history, and no role can delete a recipe photo row');
 rollback;
 
 -- Invalid recipes give the 422 every caller understands.

@@ -1,29 +1,67 @@
 #!/bin/bash
-# The rollout order keeps the current website working, and every rollback script runs cleanly.
+# The rollout order keeps the current website working, the agent is marked correctly, every rollback runs,
+# and running the migrations again after a rollback picks the kept history up where it left off.
 # Local test database only.
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
+export PGOPTIONS="-c client_min_messages=warning"
 PSQL="psql -h localhost -p ${PGPORT:-54329} -U postgres -d cookbook -v ON_ERROR_STOP=1 -qtA"
 MIG="$here/../../supabase/migrations"; DOWN="$here/../../supabase/rollback"
-editor="select set_config('request.jwt.claims', '{\"sub\":\"00000000-0000-0000-0000-00000000000a\",\"role\":\"authenticated\"}', true); set local role authenticated;"
-STOP_BEFORE=20261221090200 "$here/reset.sh" "${1:-}"
-$PSQL -c "insert into auth.users (id) values ('00000000-0000-0000-0000-00000000000a');
-          insert into public.editors (user_id) values ('00000000-0000-0000-0000-00000000000a');
+as() { echo "select set_config('request.jwt.claims', '{\"sub\":\"$1\",\"role\":\"authenticated\"}', true); set local role authenticated;"; }
+TIM=00000000-0000-0000-0000-0000000000a1; KAYLEE=00000000-0000-0000-0000-0000000000a2; AGENT=00000000-0000-0000-0000-0000000000a3
+fail() { echo "FAIL $*"; exit 1; }
+up() { for f in 20261221090000_revisions_versions_archive 20261221090100_recipe_functions 20261221090200_one_way_in_no_delete 20261221090300_photos_never_deleted; do $PSQL -f "$MIG/$f.sql"; done; }
+down() { for f in 20261221090300_photos_never_deleted 20261221090200_one_way_in_no_delete 20261221090100_recipe_functions 20261221090000_revisions_versions_archive; do $PSQL -f "$DOWN/$f.down.sql"; done; }
+
+# Production today: Tim and Kaylee can delete, the agent cannot.
+STOP_BEFORE=20261221090000 "$here/reset.sh" "${1:-}"
+$PSQL -c "insert into auth.users (id) values ('$TIM'), ('$KAYLEE'), ('$AGENT');
+          insert into public.editors (user_id, can_delete) values ('$TIM', true), ('$KAYLEE', true), ('$AGENT', false);
           insert into public.recipes (id, title, category, ingredient_groups, instructions)
           select 'pancakes', 'Pancakes', 'Breakfast', '[]', '[]' where not exists (select 1 from public.recipes where id = 'pancakes')"
-# Steps 2-3 applied, website not switched yet: today's direct save still works and is recorded.
-r=$($PSQL -c "begin; $editor update public.recipes set notes = 'old website' where id = 'pancakes' returning revision; commit;" | grep -v "{")
+
+# Step 2: M1 and M2.
+$PSQL -f "$MIG/20261221090000_revisions_versions_archive.sql" -f "$MIG/20261221090100_recipe_functions.sql"
+roles=$($PSQL -c "select string_agg(user_id::text || ':' || can_delete || ':' || is_agent, ' ' order by user_id) from public.editors")
+[ "$roles" = "$TIM:true:false $KAYLEE:true:false $AGENT:false:true" ] || fail "R0 roles after M1: $roles"
+echo "ok R0 the migration marks only the agent's account as the agent; Tim and Kaylee stay owners"
+
+# Before the website switches, today's direct save still works and is recorded.
+r=$($PSQL -c "begin; $(as $TIM) update public.recipes set notes = 'old website' where id = 'pancakes' returning revision; commit;" | grep -v "{")
 o=$($PSQL -c "select origin || ' ' || via from public.recipe_versions where recipe_id = 'pancakes' order by id desc limit 1")
-[ "$r" = "2" ] && [ "$o" = "edit web" ] && echo "ok R1 before the switch, the current website still saves, and history records it" || { echo "FAIL R1: $r $o"; exit 1; }
-# Step 5, then roll everything back in reverse order.
-$PSQL -f "$MIG/20261221090200_one_way_in_no_delete.sql"
+[ "$r" = "2" ] && [ "$o" = "edit web" ] || fail "R1: $r $o"
+echo "ok R1 before the switch, the current website still saves, and history records it"
+
+# Steps 3-5: the rest. Then the old website's direct writes are refused.
+$PSQL -f "$MIG/20261221090200_one_way_in_no_delete.sql" -f "$MIG/20261221090300_photos_never_deleted.sql"
+old=$($PSQL -c "begin; $(as $TIM) update public.recipes set notes = 'old tab' where id = 'pancakes'; commit;" 2>&1 || true)
+[[ "$old" == *"permission denied"* ]] || fail "R2: an old tab could still save directly: $old"
+echo "ok R2 after the last step, an old open tab can no longer save directly"
+
+# Roll everything back. Direct saves and owner deletes work as before; history is kept.
 versions_before=$($PSQL -c "select count(*) from public.recipe_versions")
-for f in 20261221090200_one_way_in_no_delete 20261221090100_recipe_functions 20261221090000_revisions_versions_archive; do
-    $PSQL -f "$DOWN/$f.down.sql"
-done
-r=$($PSQL -c "begin; $editor update public.recipes set notes = 'after rollback' where id = 'pancakes' returning notes; commit;" | grep -v "{")
-d=$($PSQL -c "begin; $editor delete from public.recipes where id = 'pancakes' returning id; rollback;" | grep -v "{")
+down
+r=$($PSQL -c "begin; $(as $TIM) update public.recipes set notes = 'while rolled back' where id = 'pancakes' returning notes; commit;" | grep -v "{")
+d=$($PSQL -c "begin; $(as $TIM) delete from public.recipes where id = 'pancakes' returning id; rollback;" | grep -v "{")
 kept=$($PSQL -c "select count(*) from public.recipe_versions")
-[ "$r" = "after rollback" ] && [ "$d" = "pancakes" ] && [ "$kept" = "$versions_before" ] \
-    && echo "ok R2 every rollback runs; direct saves and owner deletes work as before; history ($kept versions) is kept" \
-    || { echo "FAIL R2: save=$r delete=$d kept=$kept/$versions_before"; exit 1; }
+[ "$r" = "while rolled back" ] && [ "$d" = "pancakes" ] && [ "$kept" = "$versions_before" ] || fail "R3: save=$r delete=$d kept=$kept/$versions_before"
+echo "ok R3 every rollback runs; direct saves and owner deletes work as before; history ($kept versions) is kept"
+
+# Forward again after the rollback: the history continues, nothing is renumbered or lost.
+up
+chain=$($PSQL -c "select string_agg(revision || ':' || origin, ' ' order by revision) from public.recipe_versions where recipe_id = 'pancakes'")
+cur=$($PSQL -c "select r.revision || ' ' || (v.content ->> 'notes') from public.recipes r join public.recipe_versions v on v.id = r.current_version_id where r.id = 'pancakes'")
+parents=$($PSQL -c "select bool_and(v.parent_version_id is not distinct from p.id) from public.recipe_versions v left join public.recipe_versions p on p.recipe_id = v.recipe_id and p.revision = v.revision - 1 where v.recipe_id = 'pancakes'")
+[ "$chain" = "1:snapshot 2:edit 3:maintenance" ] && [ "$cur" = "3 while rolled back" ] && [ "$parents" = "t" ] || fail "R4: chain=$chain current=$cur parents=$parents"
+s=$($PSQL -c "begin; $(as $TIM) select (public.save_recipe('pancakes', 3, '{\"title\":\"Pancakes\",\"category\":\"Breakfast\",\"ingredient_groups\":[],\"instructions\":[]}'))->>'revision'; commit;" | grep -v "{" | tail -1)
+[ "$s" = "4" ] || fail "R4 save after forward: $s"
+echo "ok R4 running the migrations again continues the kept history (1, 2, then 3 for the rolled-back change) and saving works"
+
+# When it is no longer clear which account is the agent, nobody is marked: the agent must be set by hand.
+STOP_BEFORE=20261221090000 "$here/reset.sh" "${1:-}"
+$PSQL -c "insert into auth.users (id) values ('$TIM'), ('$AGENT'), ('00000000-0000-0000-0000-0000000000a4');
+          insert into public.editors (user_id, can_delete) values ('$TIM', true), ('$AGENT', false), ('00000000-0000-0000-0000-0000000000a4', false)"
+$PSQL -f "$MIG/20261221090000_revisions_versions_archive.sql"
+agents=$($PSQL -c "select count(*) from public.editors where is_agent")
+[ "$agents" = "0" ] || fail "R5: guessed an agent: $agents"
+echo "ok R5 with two accounts that cannot delete, no one is guessed to be the agent"

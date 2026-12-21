@@ -2,13 +2,14 @@
 // Recipes change only through the database's own functions (create_recipe, save_recipe, archive_recipe,
 // restore_recipe, import_recipes). Each change names the revision it expects, so nobody's edit is ever
 // silently replaced. Recipes are never deleted, only archived, and photos are never deleted.
-import { callFunction, photoUrl, readRows, uploadPhoto, writeRows } from './supabase.js';
+import { callFunction, isSignedIn, photoUrl, readRows, uploadPhoto, userId, writeRows } from './supabase.js';
 
 const BUNDLED_PATH = 'data/recipes.json';
 const UPLOADED = 'upload-'; // photos added in the app; all others ship with the site in images/
 const COLUMNS = 'id,title,chef,category,yield,photo,source_url,notes,ingredient_groups,instructions,revision,archived_at';
 
 let bookPromise; // the book is fetched once, then reused until something changes
+let bookViewer;  // who the cached book was read for: a visitor and each editor see different things
 
 // The database uses snake_case names and has no needsReview column.
 export function toRecipe({ source_url, ingredient_groups, instructions, ...row }) {
@@ -50,12 +51,17 @@ async function fetchBook() {
         console.warn('Using the bundled cookbook:', error.message);
         const response = await fetch(BUNDLED_PATH);
         if (!response.ok) throw new Error(`Could not load the cookbook (HTTP ${response.status}).`);
-        const bundled = await response.json();
+        const bundled = await response.json(); // { builtAt, categories, recipes }
         return { live: false, archived: [], revisions: new Map(), takenIds: new Set(bundled.recipes.map((r) => r.id)), ...bundled };
     }
 }
 
+// Signing in, signing out, or switching accounts (in this tab or another) reads the book again,
+// so an editor never sees a visitor's copy, and a visitor never keeps an editor's.
 export function loadBook() {
+    const viewer = isSignedIn() ? `editor:${userId()}` : 'visitor';
+    if (viewer !== bookViewer) bookPromise = undefined;
+    bookViewer = viewer;
     bookPromise ??= fetchBook();
     return bookPromise;
 }

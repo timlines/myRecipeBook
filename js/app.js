@@ -46,7 +46,8 @@ function editorBar(book) {
     const bar = element('nav', undefined, 'editor-bar');
     bar.setAttribute('aria-label', 'Editing');
     if (!book.live) {
-        bar.append(element('p', 'Showing the saved copy. Editing is unavailable right now.'));
+        const date = book.builtAt && new Date(book.builtAt).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
+        bar.append(element('p', `Showing a saved copy${date ? ` from ${date}` : ''}. Recent changes may be missing, and editing is unavailable right now.`));
     } else if (isSignedIn()) {
         bar.classList.add('signed-in');
         bar.append(link('Add a recipe', '#/new', 'primary'), link('Manage', '#/manage'), link('Archive', '#/archive'), button('Sign out', 'secondary', async () => {

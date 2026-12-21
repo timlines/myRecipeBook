@@ -71,10 +71,25 @@ function uniqueId(title, takenIds) {
 }
 
 // The latest saved version of a recipe, shown next to someone's draft after a conflict.
-function latestVersion(recipe) {
+// Every field is shown, so a change to any of them can be seen.
+function latestVersion(recipe, archived) {
     const box = element('div', undefined, 'latest');
     box.append(element('h3', recipe.title));
-    if (recipe.chef) box.append(element('p', `By ${recipe.chef}`));
+    const facts = [
+        archived && 'Archived (hidden from the book)',
+        `Category: ${recipe.category}`,
+        recipe.chef && `Recipe from: ${recipe.chef}`,
+        recipe.yield && `Yield: ${recipe.yield}`,
+        recipe.photo ? 'Has a photo' : 'No photo',
+        recipe.sourceUrl && `Link: ${recipe.sourceUrl}`,
+    ].filter(Boolean);
+    box.append(...facts.map((fact) => element('p', fact)));
+    if (recipe.photo) {
+        const image = element('img', undefined, 'photo');
+        image.alt = 'Photo in the latest version';
+        image.src = photoSource(recipe.photo);
+        box.append(image);
+    }
     for (const group of recipe.ingredientGroups) {
         if (group.name) box.append(element('h4', group.name));
         const list = element('ul');
@@ -88,6 +103,8 @@ function latestVersion(recipe) {
     return box;
 }
 
+const sameJson = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
 // Shows the form for a new recipe, or for "original" when editing.
 export function recipeForm(book, original) {
     // Unsaved typing is kept on this device, because phones often reload a page after switching apps.
@@ -95,14 +112,13 @@ export function recipeForm(book, original) {
     const draftKey = `recipes-draft-${userId()}-${original?.id ?? 'new'}`;
     const olderDraftKey = `recipes-draft-${original?.id ?? 'new'}`; // drafts saved before revisions existed
     let draft = storage.get(draftKey);
-    if (!draft && storage.get(olderDraftKey)) {
-        draft = storage.get(olderDraftKey); // its starting revision is unknown, so it is treated as out of date
-        storage.remove(olderDraftKey);
-    }
+    // A draft saved before revisions existed: its starting revision is unknown, so it is treated as out of date.
+    // It is kept under its old name until it is safely saved under the new one.
+    if (!draft && storage.get(olderDraftKey)) draft = storage.get(olderDraftKey);
     const currentRevision = original && book.revisions.get(original.id);
     // The revision this edit started from. A restored draft keeps its own, even if the book is newer:
     // saving it then is refused instead of silently replacing someone else's change.
-    const baseRevision = original && (draft ? draft.baseRevision ?? null : currentRevision);
+    let baseRevision = original && (draft ? draft.baseRevision ?? null : currentRevision);
     const start = draft ?? {
         title: original?.title ?? '',
         category: original?.category ?? '',
@@ -136,7 +152,7 @@ export function recipeForm(book, original) {
     let preview;
     const photoMessage = problemMessage();
     const photoBox = element('div', undefined, 'photo-box');
-    const photo = field('Photo', 'input', { type: 'file', accept: 'image/*' });
+    const photo = field('Photo', 'input', { type: 'file', accept: 'image/*' }, 'A new photo is kept only until this page closes, so save soon after choosing one.');
     const removePhoto = button('Remove photo', 'secondary', () => {
         photoName = '';
         newPhoto = undefined;
@@ -190,7 +206,7 @@ export function recipeForm(book, original) {
     const saveDraft = () => {
         if (!storage.set(draftKey, { ...readForm(), baseRevision })) {
             draftWarning.textContent = 'This device cannot keep a draft right now, so unsaved typing may be lost if the page reloads.';
-        }
+        } else if (olderDraftKey !== draftKey) storage.remove(olderDraftKey); // now safely kept under the new name
     };
     form.addEventListener('input', saveDraft);
 
@@ -198,23 +214,39 @@ export function recipeForm(book, original) {
     const notice = element('div', undefined, 'notice');
     notice.setAttribute('role', 'status');
     notice.hidden = true;
+    // latest: { recipe, revision, archived } as read just now; undefined if the recipe is gone;
+    // null if it could not be read (a failed check proves nothing, so it never says the recipe is gone).
     function showChanged(latest) {
-        const details = element('details');
-        details.append(element('summary', 'Show the latest version'), latest ? latestVersion(latest.recipe) : element('p', 'It is no longer in the cookbook.'));
-        const restart = button('Start again from the latest version', 'secondary', async () => {
-            if (!confirm('Replace your draft with the latest version? Copy anything you want to keep first.')) return;
-            storage.remove(draftKey);
-            forgetBook();
-            const fresh = await loadBook();
-            const recipe = fresh.recipes.find((item) => item.id === original.id);
-            form.replaceWith(recipe ? recipeForm(fresh, recipe) : element('p', 'This recipe is no longer in the cookbook.'));
-        });
-        notice.replaceChildren(element('p', 'This recipe changed since you started. Your draft is kept below.'), details,
-            ...(latest ? [restart] : []));
+        const said = latest === null ? 'We could not check the latest version right now. Your draft is kept below. Try again in a moment.'
+            : !latest ? 'This recipe is no longer in the cookbook. Your draft is kept below.'
+                : latest.archived ? 'This recipe was archived since you started. Your draft is kept below. Restore it from the Archive page to edit it.'
+                    : 'This recipe changed since you started. Your draft is kept below.';
+        const parts = [element('p', said)];
+        if (latest) {
+            const details = element('details');
+            details.append(element('summary', 'Show the latest version'), latestVersion(latest.recipe, latest.archived));
+            parts.push(details);
+        }
+        if (latest && !latest.archived) {
+            const restart = button('Start again from the latest version', 'secondary', () => attempt(restart, message, async () => {
+                if (!confirm('Replace your draft with the latest version? Copy anything you want to keep first.')) return;
+                // Read the latest version first. The draft is removed only once the new form is ready.
+                forgetBook();
+                const fresh = await loadBook();
+                const recipe = fresh.recipes.find((item) => item.id === original.id);
+                if (!recipe) throw new Error('The latest version could not be opened. Your draft is still here.');
+                storage.remove(draftKey);
+                storage.remove(olderDraftKey);
+                form.replaceWith(recipeForm(fresh, recipe));
+            }));
+            parts.push(restart);
+        }
+        notice.replaceChildren(...parts);
         notice.hidden = false;
         notice.scrollIntoView({ block: 'center' });
     }
-    if (original && draft && draft.baseRevision !== currentRevision) showChanged({ recipe: original, revision: currentRevision });
+    const readLatest = () => readRecipe(original.id).catch(() => null);
+    if (original && draft && draft.baseRevision !== currentRevision) showChanged({ recipe: original, revision: currentRevision, archived: false });
 
     // Returns [control, problem] for everything to fix, in the order shown on the page.
     function findProblems() {
@@ -249,7 +281,7 @@ export function recipeForm(book, original) {
                     await archiveRecipe(original, currentRevision);
                 } catch (error) {
                     if (error.hint !== 'revision_conflict') throw error;
-                    showChanged(await readRecipe(original.id));
+                    showChanged(await readLatest());
                     throw new Error('Someone else changed this recipe just now, so it was not archived.');
                 }
                 storage.remove(draftKey);
@@ -282,14 +314,31 @@ export function recipeForm(book, original) {
             };
             const { errors } = checkRecipe(recipe, book.categories);
             if (errors.length) throw new Error(`Please fix: ${errors.join('; ')}.`);
+            let revision;
             try {
-                await saveRecipe(recipe, { isNew: !original, baseRevision, newPhoto });
+                revision = await saveRecipe(recipe, { isNew: !original, baseRevision, newPhoto });
             } catch (error) {
                 // The draft stays exactly as it is. Show what is saved now, so nothing is lost or overwritten.
-                if (original && (error.hint === 'revision_conflict' || error.uncertain)) showChanged(await readRecipe(original.id).catch(() => undefined));
+                if (original && (error.hint === 'revision_conflict' || error.uncertain || error.hint === 'recipe_archived')) showChanged(await readLatest());
                 throw error;
             }
-            storage.remove(draftKey);
+            // Typing that happened while it saved is kept, not thrown away by leaving the page.
+            if (!sameJson(readForm(), values)) {
+                if (!original) {
+                    // The new recipe now exists: carry on editing it, with the newest typing as its draft.
+                    storage.set(`recipes-draft-${userId()}-${recipe.id}`, { ...readForm(), baseRevision: revision });
+                    storage.remove(draftKey);
+                    location.hash = `#/edit/${recipe.id}`;
+                    return;
+                }
+                baseRevision = revision;
+                saveDraft();
+                throw new Error('Saved. You kept typing while it saved, so those newest changes are still here: save again to keep them.');
+            }
+            // Another tab may have kept newer typing for this recipe. Only the draft that was just saved is removed.
+            const stored = storage.get(draftKey);
+            if (!stored || sameJson({ ...stored, baseRevision: undefined }, { ...values, baseRevision: undefined })) storage.remove(draftKey);
+            storage.remove(olderDraftKey);
             location.hash = `#${recipe.id}`;
         });
     });
