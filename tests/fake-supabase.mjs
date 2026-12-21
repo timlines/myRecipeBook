@@ -1,7 +1,9 @@
 // A small stand-in for Supabase, so tests never touch the real cookbook.
-// It copies the behavior the agent relies on: filters, versions, sign-in, refused deletes,
-// and ingredients with their keys rearranged. The real delete rule is checked by supabase/tests/agent_access.sql.
-export function fakeSupabase({ recipes = [], categories = ['Breads', 'Desserts'], password = 'right', canDelete = false } = {}) {
+// It copies what the website and agent rely on: the recipe functions (create, save, archive, restore,
+// import) with their revision checks and error codes, visitors not seeing archived recipes, refused
+// deletes, sign-in, and ingredients with their keys rearranged. The real rules are tested against a
+// real database by tests/db/run.sh.
+export function fakeSupabase({ recipes = [], categories = ['Breads', 'Desserts'], password = 'right', agent = true, owner = false } = {}) {
     let clock = Date.UTC(2026, 11, 20);
     const stamp = () => new Date(clock += 1000).toISOString().replace('Z', '456+00:00');
     const rearrange = (value) => {
@@ -10,21 +12,65 @@ export function fakeSupabase({ recipes = [], categories = ['Breads', 'Desserts']
         const keys = Object.keys(value).sort((a, b) => a.length - b.length || (a < b ? -1 : 1));
         return Object.fromEntries(keys.map((key) => [key, rearrange(value[key])]));
     };
-    const store = (row) => ({ ...row, ingredient_groups: rearrange(row.ingredient_groups), updated_at: stamp() });
+    const FIELDS = ['title', 'chef', 'category', 'yield', 'photo', 'source_url', 'notes', 'ingredient_groups', 'instructions'];
+    const pick = (recipe) => Object.fromEntries(FIELDS.map((field) => [field, recipe[field] ?? (field.endsWith('s') && field !== 'notes' ? [] : '')]));
+    const store = (row, revision = 1) => ({ ...row, ingredient_groups: rearrange(row.ingredient_groups), revision, updated_at: stamp() });
     const fake = {
-        recipes: recipes.map(store), photos: new Map(), log: [], offlineAfter: Infinity, beforeWrite: null,
+        recipes: recipes.map((row) => ({ archived_at: null, ...store(row) })), photos: new Map(), log: [],
+        offlineAfter: Infinity, beforeWrite: null, loseAnswer: false,
         categories: categories.map((name, index) => ({ name, position: index + 1 })),
-        // Someone edits in the app, at any moment.
+        // Someone else saves in the app, at any moment.
         personEdits(id, change) {
-            fake.recipes = fake.recipes.map((row) => (row.id === id ? store({ ...row, ...change }) : row));
+            fake.recipes = fake.recipes.map((row) => (row.id === id ? { ...row, ...store({ ...row, ...change }, row.revision + 1) } : row));
         },
         find: (id) => fake.recipes.find((row) => row.id === id),
         writes: () => fake.log.filter((line) => !line.startsWith('GET') && !line.includes('/auth/')),
     };
     const reply = (data, status = 200) => new Response(JSON.stringify(data), { status });
+    const refuse = (status, hint, details) => reply({ code: `PT${status}`, message: hint, hint, details: details && JSON.stringify(details) }, status);
+
+    const functions = {
+        create_recipe({ recipe }) {
+            const existing = fake.find(recipe.id);
+            if (existing) return refuse(409, 'id_taken', { archived: Boolean(existing.archived_at) });
+            const row = { id: recipe.id, archived_at: null, ...store(pick(recipe)) };
+            fake.recipes.push(row);
+            return reply(row);
+        },
+        save_recipe({ id, expected_revision: expected, recipe }) {
+            const row = fake.find(id);
+            if (!row) return refuse(404, 'recipe_missing');
+            if (expected === null || expected === undefined || row.revision !== expected) {
+                return refuse(409, 'revision_conflict', { current_revision: row.revision });
+            }
+            if (row.archived_at) return refuse(422, 'recipe_archived');
+            Object.assign(row, store(pick(recipe), row.revision + 1));
+            return reply(row);
+        },
+        archive_recipe: ({ id, expected_revision: expected }) => setArchived(id, expected, true),
+        restore_recipe: ({ id, expected_revision: expected }) => setArchived(id, expected, false),
+        import_recipes({ recipes: list }) {
+            const added = []; const skipped = [];
+            for (const recipe of list) {
+                const existing = fake.find(recipe.id);
+                if (existing) skipped.push({ id: existing.id, title: existing.title, archived: Boolean(existing.archived_at) });
+                else { fake.recipes.push({ id: recipe.id, archived_at: null, ...store(pick(recipe)) }); added.push(recipe.id); }
+            }
+            return reply({ added, skipped });
+        },
+    };
+    function setArchived(id, expected, archived) {
+        const row = fake.find(id);
+        if (!row) return refuse(404, 'recipe_missing');
+        if (row.revision !== expected) return refuse(409, 'revision_conflict', { current_revision: row.revision });
+        if (Boolean(row.archived_at) === archived) return reply(row);
+        Object.assign(row, { archived_at: archived ? stamp() : null, revision: row.revision + 1, updated_at: stamp() });
+        return reply(row);
+    }
 
     fake.fetch = async (address, { method = 'GET', body, headers = {} } = {}) => {
         const { pathname, searchParams } = new URL(address);
+        const signedIn = headers.Authorization === 'Bearer token';
         const isWrite = method !== 'GET' && !pathname.startsWith('/auth/');
         if (isWrite && fake.writes().length >= fake.offlineAfter) fake.offline = true;
         if (fake.offline) throw new TypeError('fetch failed');
@@ -36,10 +82,20 @@ export function fakeSupabase({ recipes = [], categories = ['Breads', 'Desserts']
                 : reply({ error_code: 'invalid_credentials' }, 400);
         }
         if (pathname === '/auth/v1/logout') return reply({});
-        if (pathname === '/rest/v1/editors') return reply([{ user_id: 'agent', can_delete: canDelete }]);
-        if (isWrite && headers.Authorization !== 'Bearer token') return reply({ code: '42501', message: 'not allowed' }, 401);
+        if (pathname === '/rest/v1/editors') return reply(signedIn ? [{ user_id: 'agent', is_agent: agent, is_owner: owner }] : []);
+        if (isWrite && !signedIn) return reply({ code: '42501', message: 'not allowed' }, 401);
         if (isWrite) { const hook = fake.beforeWrite; fake.beforeWrite = null; hook?.(); }
 
+        // The answer is lost after the change was made: the caller cannot tell whether it worked.
+        const answer = (response) => {
+            if (fake.loseAnswer) { fake.loseAnswer = false; throw new TypeError('fetch failed'); }
+            return response;
+        };
+
+        if (pathname.startsWith('/rest/v1/rpc/')) {
+            const run = functions[pathname.split('/').pop()];
+            return answer(run ? run(JSON.parse(body)) : reply({ message: 'no such function' }, 404));
+        }
         if (pathname.startsWith('/storage/')) {
             const name = pathname.split('/').pop();
             if (method === 'GET') return new Response(fake.photos.get(name));
@@ -49,21 +105,26 @@ export function fakeSupabase({ recipes = [], categories = ['Breads', 'Desserts']
             return reply({});
         }
         const table = pathname.split('/').pop();
-        const matches = (row) => [...searchParams].every(([key, value]) => !value.startsWith('eq.') || String(row[key]) === value.slice(3));
-        const found = fake[table].filter(matches);
+        // Visitors never see archived recipes. Editors who are signed in do.
+        const visible = (row) => table !== 'recipes' || signedIn || !row.archived_at;
+        const matches = (row) => [...searchParams].every(([key, value]) => {
+            if (value === 'is.null') return row[key] === null || row[key] === undefined;
+            return !value.startsWith('eq.') || String(row[key]) === value.slice(3);
+        });
+        const found = fake[table].filter((row) => visible(row) && matches(row));
         if (method === 'GET') return reply(found);
-        if (method === 'DELETE') return reply([]); // the database quietly skips rows you may not delete
+        // Recipes cannot be added, changed or deleted directly: only through the functions above.
+        if (table === 'recipes') return reply({ code: '42501', message: 'permission denied for table recipes' }, 403);
+        if (method === 'DELETE') return reply([]);
         const change = JSON.parse(body);
         if (method === 'PATCH') {
-            const changed = new Map(found.map((row) => [row, table === 'recipes' ? store({ ...row, ...change }) : { ...row, ...change }]));
+            const changed = new Map(found.map((row) => [row, { ...row, ...change }]));
             fake[table] = fake[table].map((row) => changed.get(row) ?? row);
             return reply([...changed.values()]);
         }
-        const key = table === 'recipes' ? 'id' : 'name';
-        if (fake[table].some((row) => row[key] === change[key])) return reply({ code: '23505', message: 'duplicate key' }, 409);
-        const row = table === 'recipes' ? store(change) : change;
-        fake[table].push(row);
-        return reply([row], 201);
+        if (fake[table].some((row) => row.name === change.name)) return reply({ code: '23505', message: 'duplicate key' }, 409);
+        fake[table].push(change);
+        return reply([change], 201);
     };
     return fake;
 }

@@ -1,9 +1,10 @@
 // Single-page cookbook. The URL hash decides what to show:
 //   (no hash)         -> recipe gallery with search and categories
 //   #cloud-biscuits   -> that recipe's details
-//   #/new, #/edit/cloud-biscuits, #/manage, #/login -> pages for the cookbook's editors
+//   #/new, #/edit/cloud-biscuits, #/manage, #/archive, #/login -> pages for the cookbook's editors
 // Hash links work on any static host (Vercel included) with no server routing,
 // and the browser's Back button returns to the gallery for free.
+import { archivePage } from './archive.js';
 import { forgetBook, loadBook, photoSource } from './book.js';
 import { button, element, link } from './dom.js';
 import { loginPage, recipeForm } from './editor.js';
@@ -48,7 +49,7 @@ function editorBar(book) {
         bar.append(element('p', 'Showing the saved copy. Editing is unavailable right now.'));
     } else if (isSignedIn()) {
         bar.classList.add('signed-in');
-        bar.append(link('Add a recipe', '#/new', 'primary'), link('Manage', '#/manage'), button('Sign out', 'secondary', async () => {
+        bar.append(link('Add a recipe', '#/new', 'primary'), link('Manage', '#/manage'), link('Archive', '#/archive'), button('Sign out', 'secondary', async () => {
             await signOut();
             showCurrentPage();
         }));
@@ -179,6 +180,7 @@ function renderEditorPage(route, book) {
     else if (page === 'new') container.replaceChildren(recipeForm(book));
     else if (page === 'edit') container.replaceChildren(recipeForm(book, findRecipe(book, id)));
     else if (page === 'manage') container.replaceChildren(managePage(book, showCurrentPage));
+    else if (page === 'archive') container.replaceChildren(archivePage(book, showCurrentPage));
     else throw new Error('There is no page here.');
     document.title = SITE_NAME;
 }

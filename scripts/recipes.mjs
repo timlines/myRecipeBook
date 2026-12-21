@@ -90,7 +90,7 @@ export async function main(args, { root, log = console.log, ask = process.stdin.
         const book = await readCookbook();
         const recipe = book.recipes.find(({ id }) => id === rest[0]);
         if (!recipe) throw new Error(`There is no recipe called ${rest[0]}.`);
-        log(toJson({ updatedAt: book.updatedAt[recipe.id], ...recipe }));
+        log(toJson({ revision: book.revisions[recipe.id], ...recipe }));
         return 0;
     }
     if (command === 'refresh') {
@@ -103,6 +103,18 @@ export async function main(args, { root, log = console.log, ask = process.stdin.
         const batchPath = resolve(rest[0]);
         const batch = readJson(batchPath);
         const photos = readPhotos(batch, batchPath);
+        // Signed in from the start, so archived recipes can be seen and restored. Reading changes nothing.
+        await login();
+        try {
+            return await runBatch(batch, batchPath, photos);
+        } finally {
+            await signOut();
+        }
+    }
+    log('Use: list [words] | show <id> | refresh | run <batch.json>');
+    return 1;
+
+    async function runBatch(batch, batchPath, photos) {
         let plan;
         for (let settled = false; !settled;) {
             const book = await readCookbook();
@@ -116,13 +128,7 @@ export async function main(args, { root, log = console.log, ask = process.stdin.
             settled = planBatch(batch, await readCookbook(), photos).code === plan.code;
             if (!settled) log('\nThe cookbook changed while you were deciding, so nothing was done. Here is the new plan.');
         }
-        await login();
-        let results;
-        try {
-            results = await applyPlan(plan, photos, ({ title, result, reason }) => log(`${result.toUpperCase()}  ${title}${reason ? ` (${reason})` : ''}`));
-        } finally {
-            await signOut();
-        }
+        const results = await applyPlan(plan, photos, ({ title, result, reason }) => log(`${result.toUpperCase()}  ${title}${reason ? ` (${reason})` : ''}`));
         const count = (kind) => results.filter(({ result }) => result === kind).length;
         writeFileSync(join(dirname(batchPath), `${basename(batchPath, '.json')}.result.json`),
             toJson({ finished: new Date().toISOString(), results, skippedBefore: plan.skipped, alreadyDone: plan.done }));
@@ -130,8 +136,6 @@ export async function main(args, { root, log = console.log, ask = process.stdin.
         saveLive(await readCookbook());
         return count('failed') ? 1 : 0;
     }
-    log('Use: list [words] | show <id> | refresh | run <batch.json>');
-    return 1;
 }
 
 if (basename(process.argv[1] ?? '') === 'recipes.mjs') { // not when a test imports this file

@@ -1,0 +1,34 @@
+// Rebuilds data/recipes.json, the copy of the book the site shows when Supabase cannot be reached.
+//   node scripts/build-bundle.mjs
+// It reads exactly what a visitor sees (the public key, never a sign-in), so archived recipes can
+// never end up in the bundle. It refuses to write if anything looks wrong.
+import { writeFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { toRecipe } from '../js/book.js';
+import { SUPABASE_KEY, SUPABASE_URL } from '../js/config.js';
+import { checkRecipe } from '../js/recipe-format.js';
+
+export async function buildBundle(fetchImpl = fetch) {
+    const read = async (query) => {
+        // The public key only: no Authorization header, so this is a visitor's view.
+        const response = await fetchImpl(`${SUPABASE_URL}/rest/v1/${query}`, { headers: { apikey: SUPABASE_KEY } });
+        if (!response.ok) throw new Error(`Could not read ${query.split('?')[0]} (HTTP ${response.status}).`);
+        return response.json();
+    };
+    const [categoryRows, rows] = await Promise.all([
+        read('categories?select=name&order=position,name'),
+        read('recipes?select=id,title,chef,category,yield,photo,source_url,notes,ingredient_groups,instructions,archived_at&archived_at=is.null&order=title'),
+    ]);
+    if (rows.some((row) => row.archived_at)) throw new Error('An archived recipe came back. Nothing was written.');
+    const categories = categoryRows.map((row) => row.name);
+    const recipes = rows.map(toRecipe);
+    const problems = recipes.flatMap((recipe) => checkRecipe(recipe, categories).errors.map((error) => `${recipe.id}: ${error}`));
+    if (!recipes.length || problems.length) throw new Error(`Nothing was written. ${problems.join('; ') || 'No recipes came back.'}`);
+    return { categories, recipes };
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+    const book = await buildBundle();
+    writeFileSync(new URL('../data/recipes.json', import.meta.url), `${JSON.stringify(book, null, 2)}\n`);
+    console.log(`Wrote ${book.recipes.length} recipes to data/recipes.json`);
+}

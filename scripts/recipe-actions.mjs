@@ -1,4 +1,6 @@
-// Everything an agent may do to the live cookbook: read it, plan a batch, and apply it. It cannot delete.
+// Everything an agent may do to the live cookbook: read it, plan a batch, and apply it.
+// It changes recipes only through the database's functions, the same ones the website uses, and it
+// cannot delete: nothing can. Recipes are archived instead, and every photo is kept.
 // recipes.mjs is the command line on top. Nothing here reads files or asks questions, so other tools can reuse it.
 // Supabase is the only source. This never falls back to the copy bundled with the site.
 import { createHash } from 'node:crypto';
@@ -6,58 +8,60 @@ import { isDeepStrictEqual } from 'node:util';
 import { addCategory, renameCategory, toRecipe, toRow } from '../js/book.js';
 import { toLine } from '../js/ingredient-text.js';
 import { checkRecipe } from '../js/recipe-format.js';
-import { readRows, signIn, signOut, uploadPhoto, writeRows } from '../js/supabase.js';
+import { callFunction, readRows, signIn, signOut, uploadPhoto, writeRows } from '../js/supabase.js';
 
 const UPLOADED = 'upload-'; // the app's prefix for photos kept in Supabase
 const MAX_PHOTO_BYTES = 2097152; // the storage bucket refuses anything larger
 const MAX_ROWS = 1000; // Supabase returns no more than this at once
 const EDITABLE = ['title', 'chef', 'category', 'yield', 'sourceUrl', 'notes', 'ingredientGroups', 'instructions', 'photo'];
-const BATCH_KEYS = ['add', 'recipes', 'edit', 'photos', 'categories'];
+const BATCH_KEYS = ['add', 'recipes', 'edit', 'archive', 'restore', 'photos', 'categories'];
+const COLUMNS = 'id,title,chef,category,yield,photo,source_url,notes,ingredient_groups,instructions,revision,archived_at';
 const CATEGORY_KEYS = ['add', 'rename', 'order'];
-
-const COLUMNS = { sourceUrl: 'source_url', ingredientGroups: 'ingredient_groups' }; // the rest match their field names
 
 // Ignores the order of keys, because the database returns ingredients with theirs rearranged.
 const same = isDeepStrictEqual;
-const byId = (id) => `recipes?id=eq.${encodeURIComponent(id)}`;
-const atVersion = (id, updatedAt) => `${byId(id)}&updated_at=eq.${encodeURIComponent(updatedAt)}`;
+const byId = (id) => `recipes?select=${COLUMNS}&id=eq.${encodeURIComponent(id)}`;
 
 // ---------- Signing in ----------
 
-// Refuses any account that could delete, so the database stays the one enforcing that rule.
+// Accepts only the agent's own login: marked as the agent, and not an owner.
+// Its changes are then recorded as the agent's by the database itself.
 export async function signInAgent(email, password) {
     await signIn(email, password);
-    const [editor] = await writeRows('editors?select=*', 'GET').catch(() => []); // reads its own row, signed in
-    if (editor?.can_delete === false) return;
+    const [editor] = await readRows('editors?select=*').catch(() => []); // its own row, signed in
+    if (editor?.is_agent === true && editor.is_owner !== true && editor.can_delete !== true) return;
     await signOut();
-    throw new Error('This login is able to delete, or that could not be checked. Use the agent\'s own login.');
+    throw new Error('This is not the agent\'s own login, or that could not be checked. Use the agent\'s own login.');
 }
 
 // ---------- Reading ----------
 
-function withVersion(row) {
-    if (!row.updated_at) throw new Error('The database change that tracks edits has not been applied yet.');
-    return { recipe: toRecipe(row), updatedAt: row.updated_at };
+function withRevision(row) {
+    if (!row.revision) throw new Error('The database change that tracks revisions has not been applied yet.');
+    return { recipe: toRecipe(row), revision: row.revision, archived: Boolean(row.archived_at) };
 }
 
-// Returns { categories, recipes, updatedAt }, where updatedAt holds each recipe's last change by id.
+// Returns { categories, recipes, archived, revisions }.
+//   recipes   the recipes in the book; archived: the archived ones (seen only when signed in)
+//   revisions each recipe's revision by id, which every edit, archive or restore must name
 export async function readCookbook() {
     const [categories, rows] = await Promise.all([
         readRows('categories?select=name&order=position,name'),
-        readRows('recipes?select=*&order=title,id'),
+        readRows(`recipes?select=${COLUMNS}&order=title,id`),
     ]);
     if (rows.length >= MAX_ROWS) throw new Error('The cookbook is too big to read in one go, so nothing was done.');
-    const found = rows.map(withVersion);
+    const found = rows.map(withRevision);
     return {
         categories: categories.map((row) => row.name),
-        recipes: found.map(({ recipe }) => recipe),
-        updatedAt: Object.fromEntries(found.map(({ recipe, updatedAt }) => [recipe.id, updatedAt])),
+        recipes: found.filter(({ archived }) => !archived).map(({ recipe }) => recipe),
+        archived: found.filter(({ archived }) => archived).map(({ recipe }) => recipe),
+        revisions: Object.fromEntries(found.map(({ recipe, revision }) => [recipe.id, revision])),
     };
 }
 
 async function readOne(id) {
-    const [row] = await readRows(`${byId(id)}&select=*`);
-    return row && withVersion(row);
+    const [row] = await readRows(byId(id));
+    return row && withRevision(row);
 }
 
 // ---------- Photos ----------
@@ -91,9 +95,10 @@ const asLines = (field, value) => {
 // photos is a Map of recipe id to the JPEG's bytes.
 // problems stop the whole batch. skipped items are left alone while the rest go ahead.
 export function planBatch(batch, book, photos = new Map()) {
-    const plan = { categories: [], add: [], edit: [], rename: [], order: null, done: [], skipped: [], notes: [], problems: [], nextPosition: book.categories.length + 1 };
+    const plan = { categories: [], add: [], edit: [], archive: [], restore: [], rename: [], order: null, done: [], skipped: [], notes: [], problems: [], nextPosition: book.categories.length + 1 };
     const { problems, skipped, done, notes } = plan;
     const live = new Map(book.recipes.map((recipe) => [recipe.id, recipe]));
+    const archived = new Map((book.archived ?? []).map((recipe) => [recipe.id, recipe]));
     const { add: newCategories = [], rename = [], order } = batch.categories ?? {};
     const additions = [...(batch.recipes ?? []), ...(batch.add ?? [])]; // "recipes" is the app's own export format
     const edits = batch.edit ?? [];
@@ -132,6 +137,7 @@ export function planBatch(batch, book, photos = new Map()) {
         const existing = live.get(recipe.id);
         if (existing && same(toRow(existing), toRow(target))) done.push(recipe.title);
         else if (existing) skipped.push(`${recipe.title}: already in the cookbook, and different. Use an edit to change it.`);
+        else if (archived.has(recipe.id)) skipped.push(`${recipe.title}: an archived recipe has this id. Restore it instead.`);
         else {
             const twin = book.recipes.find(({ title }) => title.toLowerCase() === recipe.title.toLowerCase());
             if (twin) notes.push(`${recipe.title}: the cookbook already has a recipe with this name (${twin.id})`);
@@ -139,27 +145,42 @@ export function planBatch(batch, book, photos = new Map()) {
         }
     }
 
-    for (const { id, updatedAt, set = {}, ...extra } of edits) {
+    for (const { id, revision, set = {}, ...extra } of edits) {
         once(id);
         const wrong = [...Object.keys(extra), ...Object.keys(set).filter((field) => !EDITABLE.includes(field))];
         if (wrong.length) { problems.push(`${id}: cannot change "${wrong.join('", "')}"`); continue; }
-        if (!updatedAt) { problems.push(`${id}: needs the "updatedAt" it had when it was read`); continue; }
+        if (!revision) { problems.push(`${id}: needs the "revision" it had when it was read`); continue; }
         if (set.photo) { problems.push(`${id}: list its picture under "photos". "photo" can only be emptied.`); continue; }
         const before = live.get(id);
-        if (!before) { skipped.push(`${id}: no longer in the cookbook`); continue; }
+        if (!before) { skipped.push(`${id}: ${archived.has(id) ? 'archived' : 'no longer in the cookbook'}`); continue; }
         const after = { ...before, ...set, ...(photoFor(id) && { photo: photoFor(id) }) };
         const changed = EDITABLE.filter((field) => !same(before[field], after[field]));
         if (!changed.length) { done.push(before.title); continue; }
-        if (book.updatedAt[id] !== updatedAt) {
+        if (book.revisions[id] !== revision) {
             skipped.push(`${before.title}: someone changed it since it was last read`);
             continue;
         }
-        if (check(after)) plan.edit.push({ id, title: before.title, updatedAt, before, after, changed });
+        if (check(after)) plan.edit.push({ id, title: before.title, revision, before, after, changed });
+    }
+
+    // Archiving hides a recipe from the book; restoring brings it back. Both name the revision that was read.
+    for (const [kind, from, to] of [['archive', live, archived], ['restore', archived, live]]) {
+        for (const { id, revision, ...extra } of batch[kind] ?? []) {
+            once(id);
+            if (Object.keys(extra).length) { problems.push(`${id}: ${kind} takes only "id" and "revision"`); continue; }
+            if (!revision) { problems.push(`${id}: needs the "revision" it had when it was read`); continue; }
+            const recipe = from.get(id);
+            if (!recipe) { (to.has(id) ? done : skipped).push(`${id}: ${to.has(id) ? `already ${kind}d` : 'not in the cookbook'}`); continue; }
+            if (book.revisions[id] !== revision) { skipped.push(`${recipe.title}: someone changed it since it was last read`); continue; }
+            plan[kind].push({ id, title: recipe.title, revision });
+        }
     }
     for (const id of photos.keys()) if (!seen.has(id)) problems.push(`${id}: has a photo but no recipe in this batch`);
 
     // Renaming a category also changes its recipes, which would make every other edit look out of date.
-    if (rename.length && (additions.length || edits.length)) problems.push('category renames need a batch of their own');
+    if (rename.length && (additions.length || edits.length || batch.archive?.length || batch.restore?.length)) {
+        problems.push('category renames need a batch of their own');
+    }
     for (const { from, to } of rename) {
         if (!to?.trim() || to !== to.trim()) problems.push(`category "${to}" is not a usable name`);
         else if (!categories.includes(from)) (categories.includes(to) ? done : skipped).push(`category ${from}: not in the cookbook`);
@@ -171,7 +192,8 @@ export function planBatch(batch, book, photos = new Map()) {
         if (!same([...order].sort(), [...final].sort())) problems.push(`category order must list exactly: ${final.join(', ')}`);
         else if (!same(order, final)) plan.order = order;
     }
-    plan.count = plan.categories.length + plan.add.length + plan.edit.length + plan.rename.length + (plan.order ? 1 : 0);
+    plan.count = plan.categories.length + plan.add.length + plan.edit.length + plan.archive.length + plan.restore.length
+        + plan.rename.length + (plan.order ? 1 : 0);
     // Identifies this exact plan. An approval for one plan cannot be used for another.
     plan.code = createHash('sha256').update(JSON.stringify(plan)).digest('hex').slice(0, 8);
     return plan;
@@ -194,6 +216,8 @@ export function describePlan(plan) {
         const moved = !gone.length && !added.length ? ['      (same lines, new order or wording of amounts)'] : [];
         return [`    ${field}:`, ...gone.map((line) => `      - ${line}`), ...added.map((line) => `      + ${line}`), ...moved];
     })].join('\n  ')));
+    section('ARCHIVED (hidden from the book, can be restored)', plan.archive.map(({ title }) => title));
+    section('RESTORED', plan.restore.map(({ title }) => title));
     section('RENAMED CATEGORIES', plan.rename.map(({ from, to }) => `${from} -> ${to}`));
     if (plan.order) section('CATEGORY ORDER', [plan.order.join(', ')]);
     section('SKIPPED, left as they are', plan.skipped);
@@ -248,25 +272,33 @@ export async function applyPlan(plan, photos = new Map(), report = () => {}) {
         ...plan.categories.map((name, index) => () => attempt(`category ${name}`, () => addCategory(name, plan.nextPosition + index))),
         ...plan.add.map((recipe) => () => attempt(recipe.title, async () => {
             if (recipe.photo) await addPhoto(recipe.photo, photos.get(recipe.id), async () => !await readOne(recipe.id));
-            await writeRows('recipes', 'POST', toRow(recipe)); // adds only: an existing recipe is refused, never replaced
+            await callFunction('create_recipe', { recipe: toRow(recipe) }); // adds only: an existing id is refused
         }, async () => {
             const now = await readOne(recipe.id);
             if (!now) return undefined;
             return same(toRow(now.recipe), toRow(recipe)) ? ['saved'] : ['skipped', 'someone added it first'];
         })),
-        ...plan.edit.map(({ id, title, updatedAt, after, changed }) => () => attempt(title, async () => {
+        ...plan.edit.map(({ id, title, revision, after, changed }) => () => attempt(title, async () => {
             if (changed.includes('photo') && after.photo) {
-                await addPhoto(after.photo, photos.get(id), async () => (await readOne(id))?.updatedAt === updatedAt);
+                await addPhoto(after.photo, photos.get(id), async () => (await readOne(id))?.revision === revision);
             }
-            const changes = Object.fromEntries(changed.map((field) => [COLUMNS[field] ?? field, after[field]]));
-            // The database compares the version and writes in one step, so an edit cannot slip in between.
-            await writeRows(atVersion(id, updatedAt), 'PATCH', changes);
+            // The database checks the revision and saves in one step, so an edit cannot slip in between.
+            await callFunction('save_recipe', { id, expected_revision: revision, recipe: toRow(after) });
         }, async () => {
             const now = await readOne(id);
-            if (!now) return ['skipped', 'it was deleted'];
-            if (now.updatedAt === updatedAt) return undefined;
+            if (!now) return ['skipped', 'it is no longer in the cookbook'];
+            if (now.revision === revision) return undefined;
             return same(toRow(now.recipe), toRow(after)) ? ['saved'] : ['skipped', 'someone changed it since it was last read'];
         })),
+        ...[...plan.archive.map((item) => ({ ...item, kind: 'archive' })), ...plan.restore.map((item) => ({ ...item, kind: 'restore' }))]
+            .map(({ id, title, revision, kind }) => () => attempt(`${kind} ${title}`,
+                () => callFunction(`${kind}_recipe`, { id, expected_revision: revision }),
+                async () => {
+                    const now = await readOne(id);
+                    if (!now) return ['skipped', 'it is no longer in the cookbook'];
+                    if (now.revision === revision) return undefined;
+                    return now.archived === (kind === 'archive') ? ['saved'] : ['skipped', 'someone changed it since it was last read'];
+                })),
         ...plan.rename.map(({ from, to }) => () => attempt(`category ${from} -> ${to}`, () => renameCategory(from, to))),
         ...(plan.order ?? []).map((name, index) => () => attempt(`category order: ${name}`,
             () => writeRows(`categories?name=eq.${encodeURIComponent(name)}`, 'PATCH', { position: index + 1 }))),

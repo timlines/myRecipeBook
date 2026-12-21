@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { deleteRecipe, toRow } from '../js/book.js';
+import { toRow } from '../js/book.js';
 import { readImport } from '../js/manage.js';
-import { deletePhoto } from '../js/supabase.js';
+import * as supabase from '../js/supabase.js';
 import { checkPhoto, signInAgent } from '../scripts/recipe-actions.mjs';
 import { main } from '../scripts/recipes.mjs';
 import { fakeSupabase } from './fake-supabase.mjs';
@@ -43,7 +43,7 @@ function batch(content, photos = {}) {
     return path;
 }
 const backups = () => (existsSync(join(root, 'imports/backups')) ? readdirSync(join(root, 'imports/backups')) : []);
-const version = (id) => fake.find(id).updated_at;
+const version = (id) => fake.find(id).revision;
 
 test('Reading works without a login', async () => {
     rmSync(join(root, '.env.agent'));
@@ -51,7 +51,7 @@ test('Reading works without a login', async () => {
     assert.match(output, /chili \| chili \| Breads \| no photo[\s\S]*2 of 2 recipes/);
     assert.equal(await run(['show', 'chili']), 0);
     assert.equal(await run(['refresh']), 0);
-    assert.equal(JSON.parse(readFileSync(join(root, 'imports/live.json'))).updatedAt.chili, version('chili'));
+    assert.equal(JSON.parse(readFileSync(join(root, 'imports/live.json'))).revisions.chili, version('chili'));
     assert.deepEqual(fake.writes(), []);
 });
 
@@ -59,7 +59,7 @@ test('One yes adds, edits, and stores photos and categories', async () => {
     const path = batch({
         categories: { add: ['Drinks'], order: ['Drinks', 'Breads', 'Desserts'] },
         add: [recipe('lemonade', { category: 'Drinks' })],
-        edit: [{ id: 'chili', updatedAt: version('chili'), set: { notes: 'Better tomorrow.', category: 'Desserts' } }],
+        edit: [{ id: 'chili', revision: version('chili'), set: { notes: 'Better tomorrow.', category: 'Desserts' } }],
         photos: { lemonade: 'new.jpg' },
     }, { 'new.jpg': JPEG });
     assert.equal(await run(['run', path]), 0);
@@ -74,7 +74,7 @@ test('One yes adds, edits, and stores photos and categories', async () => {
 test('Kaylee edited after the last read: her recipe is skipped and the rest go ahead', async () => {
     const read = version('chili');
     fake.personEdits('chili', { notes: 'Kaylee’s note' });
-    const path = batch({ add: [recipe('rolls')], edit: [{ id: 'chili', updatedAt: read, set: { notes: 'Agent note' } }] });
+    const path = batch({ add: [recipe('rolls')], edit: [{ id: 'chili', revision: read, set: { notes: 'Agent note' } }] });
     assert.equal(await run(['run', path]), 0);
     assert.match(output, /SKIPPED[^\n]*\n {2}chili: someone changed it/);
     assert.equal(fake.find('chili').notes, 'Kaylee’s note');
@@ -82,7 +82,7 @@ test('Kaylee edited after the last read: her recipe is skipped and the rest go a
 });
 
 test('Kaylee edits after the yes: nothing runs, and the new plan needs its own yes', async () => {
-    const path = batch({ add: [recipe('rolls')], edit: [{ id: 'chili', updatedAt: version('chili'), set: { notes: 'Agent note' } }] });
+    const path = batch({ add: [recipe('rolls')], edit: [{ id: 'chili', revision: version('chili'), set: { notes: 'Agent note' } }] });
     const answers = ['yes', 'no'];
     const answer = () => { if (answers.length === 2) fake.personEdits('chili', { title: 'Kaylee’s Chili' }); return answers.shift(); };
     assert.equal(await run(['run', path], answer), 2);
@@ -98,7 +98,7 @@ test('An unrelated edit does not hold up an approved batch', async () => {
 });
 
 test('Kaylee edits at the very moment of saving: the database refuses the agent', async () => {
-    const path = batch({ edit: [{ id: 'chili', updatedAt: version('chili'), set: { notes: 'Agent note' } }] });
+    const path = batch({ edit: [{ id: 'chili', revision: version('chili'), set: { notes: 'Agent note' } }] });
     fake.beforeWrite = () => fake.personEdits('chili', { notes: 'Kaylee’s note' });
     await run(['run', path]);
     assert.match(output, /0 saved, 1 skipped, 0 failed/);
@@ -107,7 +107,7 @@ test('Kaylee edits at the very moment of saving: the database refuses the agent'
 
 test('Adding never replaces a recipe, even one added at the moment of saving', async () => {
     const path = batch({ recipes: [recipe('chili', { notes: 'different' }), recipe('rolls')] });
-    fake.beforeWrite = () => fake.recipes.push({ ...toRow(recipe('rolls', { notes: 'hers' })), updated_at: 'now' });
+    fake.beforeWrite = () => fake.recipes.push({ ...toRow(recipe('rolls', { notes: 'hers' })), revision: 1, archived_at: null });
     await run(['run', path]);
     assert.match(output, /chili: already in the cookbook, and different/);
     assert.match(output, /SKIPPED {2}rolls \(someone added it first\)/);
@@ -136,8 +136,8 @@ test('One bad recipe or photo stops the whole batch', async () => {
         [{ add: [recipe('rolls'), recipe('rolls')] }, /more than once/],
         [{ add: [recipe('rolls')], photos: { rolls: 'a.jpg' } }, /hidden details/],
         [{ add: [recipe('rolls')], photos: { roll: 'a.jpg' } }, /has a photo but no recipe/],
-        [{ edit: [{ id: 'chili', set: { notes: 'x' } }] }, /needs the "updatedAt"/],
-        [{ edit: [{ id: 'chili', updatedAt: version('chili'), set: { id: 'x' } }] }, /cannot change "id"/],
+        [{ edit: [{ id: 'chili', set: { notes: 'x' } }] }, /needs the "revision"/],
+        [{ edit: [{ id: 'chili', revision: version('chili'), set: { id: 'x' } }] }, /cannot change "id"/],
         [{ add: [recipe('rolls')], delete: ['chili'] }, /unknown part "delete"/],
         [{ add: [recipe('rolls')], categories: { rename: [{ from: 'Breads', to: 'Bread' }] } }, /batch of their own/],
     ];
@@ -152,7 +152,7 @@ test('One bad recipe or photo stops the whole batch', async () => {
 });
 
 test('A batch never deletes, even when it replaces a photo', async () => {
-    const path = batch({ edit: [{ id: 'pie', updatedAt: version('pie'), set: {} }], photos: { pie: 'new.jpg' } }, { 'new.jpg': JPEG });
+    const path = batch({ edit: [{ id: 'pie', revision: version('pie'), set: {} }], photos: { pie: 'new.jpg' } }, { 'new.jpg': JPEG });
     await run(['run', path]);
     assert.match(output, /photo: replaced/);
     assert.notEqual(fake.find('pie').photo, 'upload-old.jpg');
@@ -182,7 +182,7 @@ test('Renaming a category works on its own', async () => {
 });
 
 test('Without a terminal, only the code for the exact plan shown is accepted', async () => {
-    const path = batch({ edit: [{ id: 'chili', updatedAt: version('chili'), set: { notes: 'new' } }], add: [recipe('rolls')] });
+    const path = batch({ edit: [{ id: 'chili', revision: version('chili'), set: { notes: 'new' } }], add: [recipe('rolls')] });
     assert.equal(await run(['run', path], null), 2);
     const code = output.match(/Approval code: (\w+)/)[1];
     fake.personEdits('chili', { notes: 'hers' });
@@ -193,19 +193,21 @@ test('Without a terminal, only the code for the exact plan shown is accepted', a
     assert.ok(fake.find('rolls'));
 });
 
-test('The agent cannot delete', async () => {
+test('Nothing can delete: no command, no function, and the database refuses', async () => {
     assert.equal(await run(['delete', 'chili']), 1); // there is no such command
+    assert.equal(supabase.deletePhoto, undefined); // the website and agent have no way to delete a photo
     await signInAgent('agent@example.com', PASSWORD);
-    await assert.rejects(deleteRecipe({ id: 'chili', photo: '' }), /Nothing was changed/);
-    await assert.rejects(deletePhoto('upload-old.jpg'));
+    await assert.rejects(supabase.writeRows('recipes?id=eq.chili', 'DELETE'), /permission denied/);
     assert.ok(fake.find('chili') && fake.photos.has('upload-old.jpg'));
 });
 
-test('A login that could delete is refused before anything changes', async () => {
-    fake = fakeSupabase({ recipes: [toRow(recipe('chili'))], password: PASSWORD, canDelete: true });
-    globalThis.fetch = fake.fetch;
-    await assert.rejects(run(['run', batch({ add: [recipe('rolls')] })]), /able to delete/);
-    assert.deepEqual(fake.writes(), []);
+test('Only the agent\'s own login is accepted, never an owner\'s or a person\'s', async () => {
+    for (const login of [{ owner: true }, { agent: false }]) {
+        fake = fakeSupabase({ recipes: [toRow(recipe('chili'))], password: PASSWORD, ...login });
+        globalThis.fetch = fake.fetch;
+        await assert.rejects(run(['run', batch({ add: [recipe('rolls')] })]), /agent's own login/);
+        assert.deepEqual(fake.writes(), []);
+    }
 });
 
 test('Photos are never lost or duplicated when a batch is cut off and run again', async () => {
@@ -221,7 +223,7 @@ test('Photos are never lost or duplicated when a batch is cut off and run again'
 });
 
 test('A photo left unused by a last-second conflict is named, not hidden', async () => {
-    const path = batch({ edit: [{ id: 'chili', updatedAt: version('chili') }], photos: { chili: 'a.jpg' } }, { 'a.jpg': JPEG });
+    const path = batch({ edit: [{ id: 'chili', revision: version('chili') }], photos: { chili: 'a.jpg' } }, { 'a.jpg': JPEG });
     fake.beforeWrite = () => fake.personEdits('chili', { notes: 'hers' });
     await run(['run', path]);
     assert.match(output, /SKIPPED {2}chili \(someone changed it since it was last read; its photo upload-\w+\.jpg was stored but is not used\)/);
@@ -249,7 +251,30 @@ test('The password never appears in anything printed or saved', async () => {
 });
 
 test('Without the database change, nothing is attempted', async () => {
-    fake.recipes.forEach((row) => { delete row.updated_at; });
+    fake.recipes.forEach((row) => { delete row.revision; });
     await assert.rejects(run(['run', batch({ add: [recipe('rolls')] })]), /has not been applied/);
     assert.deepEqual(fake.writes(), []);
+});
+
+test('The agent archives and restores with one yes, and a stale revision is skipped', async () => {
+    const pie = version('pie');
+    fake.personEdits('chili', { notes: 'Kaylee’s note' }); // chili moved on after the agent read it
+    assert.equal(await run(['run', batch({ archive: [{ id: 'pie', revision: pie }, { id: 'chili', revision: 1 }] })]), 0);
+    assert.ok(fake.find('pie').archived_at);
+    assert.ok(!fake.find('chili').archived_at);
+    assert.match(output, /chili: someone changed it since it was last read/);
+    // Signed in, the agent sees the archived recipe and can bring it back.
+    output = '';
+    assert.equal(await run(['run', batch({ restore: [{ id: 'pie', revision: version('pie') }] })]), 0);
+    assert.ok(!fake.find('pie').archived_at);
+    assert.match(output, /RESTORED \(1\)/);
+    assert.equal(fake.find('pie').photo, 'upload-old.jpg'); // archiving and restoring keep the photo
+});
+
+test('A new recipe cannot reuse an archived recipe\'s id', async () => {
+    await run(['run', batch({ archive: [{ id: 'chili', revision: version('chili') }] })]);
+    output = '';
+    await run(['run', batch({ add: [recipe('chili', { notes: 'new' })] })]);
+    assert.match(output, /an archived recipe has this id/);
+    assert.equal(fake.find('chili').notes, '');
 });

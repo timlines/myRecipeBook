@@ -40,7 +40,8 @@ function categorySection(book, refresh) {
     };
 
     book.categories.forEach((name, index) => {
-        const count = book.recipes.filter((recipe) => recipe.category === name).length;
+        // Archived recipes still belong to their category, so it cannot be deleted while they do.
+        const count = [...book.recipes, ...book.archived.map(({ recipe }) => recipe)].filter((recipe) => recipe.category === name).length;
         const item = element('li');
         const up = button('↑', 'secondary', () => change(up, () => move(index, -1)));
         up.setAttribute('aria-label', `Move ${name} up`);
@@ -92,12 +93,15 @@ function copySection(book, refresh) {
         input.control.value = '';
         const { recipes, problems } = readImport(files, book.categories);
         if (problems.length) throw new Error(`Nothing was imported. ${problems.join('\n')}`);
-        const replaced = recipes.filter((recipe) => book.recipes.some((existing) => existing.id === recipe.id)).length;
-        if (!recipes.length || !confirm(`Add ${recipes.length - replaced} and replace ${replaced} recipe(s)?`)) return;
-        await importRecipes(recipes);
+        // Import only adds. A recipe already in the cookbook (archived ones included) is left as it is and listed.
+        if (!recipes.length || !confirm(`Add ${recipes.length} recipe(s)? Any that are already in the cookbook will be skipped, not replaced.`)) return;
+        const { added, skipped } = await importRecipes(recipes);
         await refresh();
+        const left = skipped.map(({ title, archived }) => `${title}${archived ? ' (archived)' : ''}`);
+        const note = document.querySelector('.manage .import-result');
+        if (note) note.textContent = `Added ${added.length}.${left.length ? ` Skipped ${left.length} already in the cookbook: ${left.join(', ')}.` : ''}`;
     }));
-    section.append(element('h2', 'Import and export'), message, input.wrapper, download);
+    section.append(element('h2', 'Import and export'), message, element('p', undefined, 'import-result'), input.wrapper, download);
     return section;
 }
 

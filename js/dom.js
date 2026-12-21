@@ -34,8 +34,9 @@ export const storage = {
     get(key) {
         try { return JSON.parse(localStorage.getItem(key)); } catch { return null; }
     },
+    // Returns false when it could not be saved, so the page can say so.
     set(key, value) {
-        try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* not saved */ }
+        try { localStorage.setItem(key, JSON.stringify(value)); return true; } catch { return false; }
     },
     remove(key) {
         try { localStorage.removeItem(key); } catch { /* nothing to remove */ }
