@@ -15,7 +15,7 @@ The whole rollout is one **maintenance window**. Reserve **60 minutes** for the 
 
 | # | Step | Check before moving on | If it goes wrong |
 |---|---|---|---|
-| 0 | **Back up:** `node scripts/backup-photos.mjs --before-history`. It saves every recipe and every uploaded photo, with no login. It refuses if the history already exists. | It ends with "Backup verified": 116 recipes, 0 missing. Keep the folder. | Stop. Nothing has changed yet. |
+| 0 | **Back up:** `node scripts/backup-photos.mjs --before-history`. It saves every recipe and every uploaded photo, with no login. It refuses if the history already exists. | It ends with "Backup verified": the live recipe count, read at the start of the window (118 on Dec 21, 2026), 0 missing. Keep the folder. | Stop. Nothing has changed yet. |
 | 1 | **M1** `20261221090000_revisions_versions_archive.sql` in the Supabase SQL editor. | Run `supabase/checks/roles.sql` (2 owners, 1 agent). Then run `imports/review/check-identities.private.sql` and read the names: Tim and Kaylee are owners, the agent account is the agent, nobody else is either. Counts alone could be the wrong people. If the agent isn't marked, run `mark-agent.private.sql` and check again. Both files hold real emails, so they stay out of git. Then `node scripts/recipes.mjs check-login` must say the account is marked as the agent. | Run its rollback. The history table stays, and running M1 again later picks it up. |
 | 2 | **M2** `20261221090100_recipe_functions.sql` | Run `supabase/checks/after-m2.sql`: as the agent, it tries `save_recipe` on an existing recipe with a wrong revision. It must say it was refused as a revision conflict and the recipe is unchanged. Any other error stops the rollout, and nothing is changed either way. (No test recipe is created: it could never be deleted.) The current website still saves. | Run its rollback. |
 | 3 | **Website:** merge `phase-a`, push and let Vercel deploy. | Keep this short, because old open tabs can still save directly until step 4. On a phone, as an editor: edit, cause a conflict from a second device, archive, restore. Signed out: the archived recipe is nowhere. | Vercel instant rollback to the deployment from "Before the window". |
@@ -41,3 +41,24 @@ The window ends here, and Kaylee can edit again.
 - What protects against the last two: the independent backups from steps 0 and 7, kept outside Supabase. From step 7 on, a backup holds the whole history, so the recipes, their versions and who made them can be rebuilt from it.
 - If the history is ever rolled back, changes made while it was off are kept only as their end result (one "picked up again" version), not each step in between.
 - **Archived recipes are hidden, not withdrawn.** Their photos stay at their public addresses for anyone who already has the link. Old saved copies of the site may still include them until rebuilt. Making them truly private would need a private photo bucket and signed links. That is out of scope for now.
+
+## Rollout record, Dec 21, 2026
+
+Tim approved running the rollout through the Supabase connector (SQL as the database owner) instead of the agent CLI.
+
+| Step | Done | Result |
+|---|---|---|
+| 0 | Photo backup `--before-history` (Tim) and a JSON backup (connector) | 118 recipes, 7 of 7 photos, verified |
+| 1 | M1; role, identity and history checks | 2 owners, 1 agent; identities confirmed by Tim; 118 snapshot versions, all matching |
+| 2 | M2; `after-m2.sql` | Stale save refused as `revision_conflict`, nothing changed |
+| 3 | Website `fcc5ff1` deployed; Tim's phone check | Edit, archive, restore worked (Alfredo revisions 2 to 5) |
+| 4 | M3; direct writes and deletes tried as an owner, the secret key and the database owner; roles and identities again | All refused; 2 owners, 1 agent, identities unchanged |
+| 5 | M4 (after its passed rehearsal); a Storage-API-style delete of a real photo, reproduced in SQL | Accepted by Supabase; delete refused; 8 photos kept |
+| 6 | Saved copy rebuilt and deployed (`383634b`) | 118 recipes, none archived |
+| 7 | Recovery export through the connector, then one package with the photos (`imports/backups/2026-12-21-recovery-package`) | 118 recipes, 122 versions, passes `--verify` |
+
+Not yet done (Codex final review, Dec 21):
+- The agent's own login (`recipes.mjs check-login`) was not run, because `.env.agent` was never set up. Agent work so far goes through the connector. Run `check-login` before the agent CLI is used for a batch.
+- On a phone after M3: a save, the conflict message from a second device, and an archived recipe hidden when signed out.
+- Storage has one unreferenced photo (`upload-7eb903fc…`, Dec 19, before the history); it goes into the recovery package once downloaded.
+

@@ -10,6 +10,9 @@ and 100 generated copies; stand-in Tim, Kaylee (owners) and agent (cannot delete
 
 ## Results
 
+All checks below ran as SQL through the Supabase connector, acting as each account by setting its sign-in claims, the way
+PostgREST does. Website saves were simulated this way: no browser or HTTP request was involved.
+
 | Step | What was checked on hosted Supabase | Result |
 |---|---|---|
 | 1 M1 | Applies. Exactly the agent marked; Tim and Kaylee owners; new editors default to not owner. 119 snapshot versions, every recipe matching its version. History has RLS on, readable only by editors, not by visitors. | PASS |
@@ -18,7 +21,7 @@ and 100 generated copies; stand-in Tim, Kaylee (owners) and agent (cannot delete
 | 2 | Normal save; stale second-device save refused with the current revision; archive; editing archived refused; editors see archived, visitors don't; agent restore; add-only import skipped an existing recipe untouched; every change in the history with its origin and who | PASS (12/12) |
 | 3 | Website deploy and phone check | Not rehearsed (no copy of the site points at this project) |
 | 4 M3 | Applies. Direct insert/update/delete refused for owners and the secret key (42501); secret key cannot truncate recipes or history; the database owner cannot delete a recipe (`never_deleted`) or history (`history_permanent`) or truncate recipes; saving through `save_recipe` still works. `after-m3.sql` and `roles.sql` exactly as written | PASS |
-| 5 M4 | **Supabase accepts the trigger on `storage.objects`.** A delete done the way the Storage API does it (`storage.allow_delete_query` on) is refused for the secret key and the database owner (`never_deleted`); an owner's delete removes nothing (no delete policy after M3); other buckets can still delete; uploads still work | PASS |
+| 5 M4 | **Supabase accepts the trigger on `storage.objects`.** A delete reproduced in SQL under the Storage API's database conditions (`storage.allow_delete_query` on; no HTTP request to the Storage API was made) is refused for the secret key and the database owner (`never_deleted`); an owner's delete removes nothing (no delete policy after M3); other buckets can still delete; uploads still work | PASS |
 | 7 | The recovery backup's history check (`checkHistory`) on the real hosted history: 120 recipes, 125 versions | PASS |
 | Rollback | All four rollbacks run; 120 recipes and all 125 versions kept; old direct saves work again | PASS, with one fix (below) |
 | Forward again | M1 picks up the kept history: a recipe changed while history was off gets one "picked up again" version, unchanged recipes get none; M2–M4 apply again; saving works; history check passes on 120 recipes, 127 versions | PASS |
@@ -44,4 +47,4 @@ and 100 generated copies; stand-in Tim, Kaylee (owners) and agent (cannot delete
   The SQL above uses the same roles and settings the API uses. The HTTP path needs a real browser, because the
   workspace and Tim's PC shell cannot reach Supabase.
 
-The throwaway project can stay paused or be deleted; it holds no personal information.
+The throwaway project held copies of 19 real family recipes (with their chef names) and stand-in accounts with example.com addresses, no passwords. It was deleted on Dec 21, 2026.
