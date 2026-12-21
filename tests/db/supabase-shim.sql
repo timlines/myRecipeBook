@@ -31,8 +31,8 @@ alter table storage.objects enable row level security;
 grant usage on schema storage to anon, authenticated, service_role;
 grant all on storage.objects, storage.buckets to anon, authenticated, service_role;
 
--- Supabase's defaults for the public schema.
+-- Supabase's defaults for the public schema, as the live project has them (read Dec 21, 2026, in the rehearsal):
+-- new tables give the website roles and the secret key no read or write rights, only truncate, references,
+-- trigger and maintain; new functions and sequences give them nothing. Each migration grants what it needs.
 grant usage on schema public to anon, authenticated, service_role;
-alter default privileges in schema public grant all on tables to anon, authenticated, service_role;
-alter default privileges in schema public grant all on functions to anon, authenticated, service_role;
-alter default privileges in schema public grant all on sequences to anon, authenticated, service_role;
+alter default privileges in schema public grant truncate, references, trigger on tables to anon, authenticated, service_role; -- (live also grants maintain, which Postgres 16 lacks)

@@ -12,7 +12,9 @@ drop trigger recipes_are_never_truncated on public.recipes;
 drop trigger recipes_are_never_deleted on public.recipes;
 drop function private.recipes_are_never_deleted();
 grant insert, update, delete on public.recipes to authenticated;
-grant insert, update, delete, truncate on public.recipes, public.recipe_versions to service_role;
+-- The secret key gets back exactly what it had before (checked on live, Dec 21, 2026): no add, change or delete,
+-- only the empty-the-table right that Supabase's default settings gave every table. (Rehearsal finding.)
+grant truncate on public.recipes, public.recipe_versions to service_role;
 create policy "Editors add recipes" on public.recipes
     for insert to authenticated with check (exists (select 1 from public.editors where user_id = (select auth.uid())));
 create policy "Editors change recipes" on public.recipes

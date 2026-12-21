@@ -45,7 +45,9 @@ r=$($PSQL -c "begin; $(as $TIM) update public.recipes set notes = 'while rolled 
 d=$($PSQL -c "begin; $(as $TIM) delete from public.recipes where id = 'pancakes' returning id; rollback;" | grep -v "{")
 kept=$($PSQL -c "select count(*) from public.recipe_versions")
 [ "$r" = "while rolled back" ] && [ "$d" = "pancakes" ] && [ "$kept" = "$versions_before" ] || fail "R3: save=$r delete=$d kept=$kept/$versions_before"
-echo "ok R3 every rollback runs; direct saves and owner deletes work as before; history ($kept versions) is kept"
+key=$($PSQL -c "select string_agg(table_name || ':' || privilege_type, ',' order by 1) from information_schema.role_table_grants where table_schema = 'public' and grantee = 'service_role' and table_name in ('recipes', 'recipe_versions') and privilege_type in ('INSERT', 'UPDATE', 'DELETE')")
+[ -z "$key" ] || fail "R3: after the rollback the secret key can write: $key (live never allowed that)"
+echo "ok R3 every rollback runs; direct saves and owner deletes work as before; history ($kept versions) is kept; the secret key has no write rights, as on live"
 
 # Forward again after the rollback: the history continues, nothing is renumbered or lost.
 up

@@ -9,7 +9,7 @@ The whole rollout is one **maintenance window**. Reserve **60 minutes** for the 
 2. Make sure no agent batch is running or scheduled.
 3. Confirm the latest Vercel deployment of `main` is the one live. That is the rollback target for the website.
 4. Check the agent's login: `node scripts/recipes.mjs check-login`. It really signs in with `.env.agent`, reads only the agent's own editor row, and changes nothing. Before M1 it must say the login works and the account is not an owner. A wrong password, a non-editor or an owner's login fails. (`show` and `list` cannot do this: they read without a login and need M1's columns.)
-5. **M4 rule:** M4 is applied to production only after it has passed a rehearsal on a free throwaway Supabase project (Tim approves creating that project). Without a passed rehearsal, step 5 is skipped, and the narrower protection in the trust boundary applies.
+5. **M4 rule:** M4 is applied to production only after it has passed a rehearsal on a free throwaway Supabase project (Tim approves creating that project). Without a passed rehearsal, step 5 is skipped, and the narrower protection in the trust boundary applies. **Rehearsed Dec 21, 2026: passed** (see `docs/rehearsal-2026-12-21.md`), so step 5 runs.
 
 ## In the window, in order
 
