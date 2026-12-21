@@ -29,13 +29,18 @@ async function request(path, { method = 'GET', body, type = 'application/json', 
             signal: AbortSignal.timeout(timeout),
         });
     } catch {
-        throw new Error('Could not reach the cookbook. Check your connection and try again.');
+        // The request may or may not have reached the database. Callers that change things must check.
+        const error = new Error('Could not reach the cookbook. Check your connection and try again.');
+        error.uncertain = true;
+        throw error;
     }
     const result = await response.json().catch(() => null);
     if (!response.ok) {
         const error = new Error(result?.msg || result?.message || result?.error_description || `Something went wrong (HTTP ${response.status}).`);
         error.status = response.status;
         error.code = result?.code ?? result?.error_code;
+        error.hint = result?.hint ?? undefined; // the cookbook's own reason, such as revision_conflict
+        try { error.details = JSON.parse(result?.details); } catch { error.details = result?.details; }
         throw error;
     }
     return result;
@@ -81,6 +86,16 @@ async function accessToken() {
 
 export const isSignedIn = () => Boolean(session);
 
+// The signed-in person's id, read from their sign-in token. Used to keep each person's drafts apart.
+export function userId() {
+    try {
+        const payload = session.accessToken.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
+        return JSON.parse(atob(payload)).sub ?? 'unknown';
+    } catch {
+        return 'unknown';
+    }
+}
+
 export async function signIn(email, password) {
     try {
         saveSession(await request('/auth/v1/token?grant_type=password', { method: 'POST', body: { email, password } }));
@@ -107,8 +122,19 @@ export async function signOut() {
     if (token) await request('/auth/v1/logout?scope=local', { method: 'POST', token }).catch(() => {});
 }
 
-// Reading never depends on being signed in.
-export const readRows = (query) => request(`/rest/v1/${query}`, { timeout: 8000 });
+// Reading never depends on being signed in. Signed-in editors read with their token, so they also
+// see archived recipes. If the sign-in has run out, the public view is read instead.
+export async function readRows(query) {
+    let token;
+    if (session) token = await accessToken().catch(() => undefined);
+    return request(`/rest/v1/${query}`, { timeout: 8000, token });
+}
+
+// Calls one of the cookbook's database functions (create_recipe, save_recipe, archive_recipe, ...).
+// These are the only way to change recipes. Each one checks who is calling and which revision they expect.
+export async function callFunction(name, args) {
+    return request(`/rest/v1/rpc/${name}`, { method: 'POST', body: args, token: await accessToken() });
+}
 
 // Changes rows and returns them. The database quietly skips rows you may not change,
 // so an empty answer is treated as a failure.
@@ -129,6 +155,4 @@ export async function uploadPhoto(name, blob) {
     });
 }
 
-export async function deletePhoto(name) {
-    await request(`/storage/v1/object/${PHOTO_BUCKET}/${encodeURIComponent(name)}`, { method: 'DELETE', token: await accessToken() });
-}
+// There is no way to delete a photo from here, on purpose: every photo a recipe ever used is kept.

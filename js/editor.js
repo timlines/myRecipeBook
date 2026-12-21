@@ -1,10 +1,11 @@
 // The pages for signing in and for adding or editing a recipe.
-import { deleteRecipe, photoSource, saveRecipe } from './book.js';
+import { archiveRecipe, forgetBook, loadBook, photoSource, readRecipe, saveRecipe } from './book.js';
 import { button, element, field, link, storage } from './dom.js';
 import { parseIngredients, parseSteps, slugify, toLine } from './ingredient-text.js';
 import { shrinkPhoto } from './photo.js';
 import { checkRecipe } from './recipe-format.js';
-import { signIn } from './supabase.js';
+import { formatIngredient } from './measurements.js';
+import { signIn, userId } from './supabase.js';
 
 // Runs an action with its button disabled, showing any problem in "message".
 export async function attempt(control, message, action) {
@@ -61,18 +62,67 @@ export function loginPage(onSignedIn) {
     return form;
 }
 
-function uniqueId(title, recipes) {
+// takenIds includes archived recipes, whose ids stay reserved.
+function uniqueId(title, takenIds) {
     const base = slugify(title);
     let id = base;
-    for (let number = 2; recipes.some((recipe) => recipe.id === id); number += 1) id = `${base}-${number}`;
+    for (let number = 2; takenIds.has(id); number += 1) id = `${base}-${number}`;
     return id;
 }
+
+// The latest saved version of a recipe, shown next to someone's draft after a conflict.
+// Every field is shown, so a change to any of them can be seen.
+function latestVersion(recipe, archived) {
+    const box = element('div', undefined, 'latest');
+    box.append(element('h3', recipe.title));
+    const facts = [
+        archived && 'Archived (hidden from the book)',
+        `Category: ${recipe.category}`,
+        recipe.chef && `Recipe from: ${recipe.chef}`,
+        recipe.yield && `Yield: ${recipe.yield}`,
+        recipe.photo ? 'Has a photo' : 'No photo',
+        recipe.sourceUrl && `Link: ${recipe.sourceUrl}`,
+    ].filter(Boolean);
+    box.append(...facts.map((fact) => element('p', fact)));
+    if (recipe.photo) {
+        const image = element('img', undefined, 'photo');
+        image.alt = 'Photo in the latest version';
+        image.src = photoSource(recipe.photo);
+        box.append(image);
+    }
+    for (const group of recipe.ingredientGroups) {
+        if (group.name) box.append(element('h4', group.name));
+        const list = element('ul');
+        list.append(...group.ingredients.map((item) => element('li', formatIngredient(item))));
+        box.append(list);
+    }
+    const steps = element('ol');
+    steps.append(...recipe.instructions.map((step) => element('li', step)));
+    box.append(steps);
+    if (recipe.notes) box.append(element('p', recipe.notes));
+    return box;
+}
+
+const sameJson = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 // Shows the form for a new recipe, or for "original" when editing.
 export function recipeForm(book, original) {
     // Unsaved typing is kept on this device, because phones often reload a page after switching apps.
-    const draftKey = `recipes-draft-${original?.id ?? 'new'}`;
-    const start = storage.get(draftKey) ?? {
+    // Each person's drafts are kept apart, and a draft remembers the revision it started from.
+    const draftKey = `recipes-draft-${userId()}-${original?.id ?? 'new'}`;
+    const olderDraftKey = `recipes-draft-${original?.id ?? 'new'}`; // drafts saved before revisions existed
+    let draft = storage.get(draftKey);
+    // A draft saved before revisions existed: its starting revision is unknown, so it is treated as out of date.
+    // It is opened only when this person has no newer draft, and kept under its old name until its content
+    // is safely saved under the new one. If both exist, the old one is never touched: it may be someone else's.
+    const legacyDraft = olderDraftKey !== draftKey ? storage.get(olderDraftKey) : null;
+    const openedLegacy = !draft && Boolean(legacyDraft);
+    if (openedLegacy) draft = legacyDraft;
+    const currentRevision = original && book.revisions.get(original.id);
+    // The revision this edit started from. A restored draft keeps its own, even if the book is newer:
+    // saving it then is refused instead of silently replacing someone else's change.
+    let baseRevision = original && (draft ? draft.baseRevision ?? null : currentRevision);
+    const start = draft ?? {
         title: original?.title ?? '',
         category: original?.category ?? '',
         chef: original?.chef ?? '',
@@ -105,7 +155,7 @@ export function recipeForm(book, original) {
     let preview;
     const photoMessage = problemMessage();
     const photoBox = element('div', undefined, 'photo-box');
-    const photo = field('Photo', 'input', { type: 'file', accept: 'image/*' });
+    const photo = field('Photo', 'input', { type: 'file', accept: 'image/*' }, 'A new photo is kept only until this page closes, so save soon after choosing one.');
     const removePhoto = button('Remove photo', 'secondary', () => {
         photoName = '';
         newPhoto = undefined;
@@ -155,8 +205,66 @@ export function recipeForm(book, original) {
             notes: notes.control.value, sourceUrl: source.control.value,
         };
     }
-    const saveDraft = () => storage.set(draftKey, readForm());
+    // Removes a stored draft only if it still holds what this form holds. Another tab's newer typing for the
+    // same recipe, or anything this form never showed, is never thrown away.
+    const sameDraft = (a, b) => sameJson({ ...a, baseRevision: undefined }, { ...b, baseRevision: undefined });
+    const dropDraftIfMine = (key, values = readForm()) => {
+        const stored = storage.get(key);
+        if (stored && sameDraft(stored, values)) storage.remove(key);
+    };
+    const draftWarning = element('p', undefined, 'hint');
+    const saveDraft = () => {
+        const values = readForm();
+        if (!storage.set(draftKey, { ...values, baseRevision }) || !sameDraft(storage.get(draftKey) ?? {}, values)) {
+            draftWarning.textContent = 'This device cannot keep a draft right now, so unsaved typing may be lost if the page reloads.';
+        } else if (openedLegacy) {
+            // This form started from the old draft and its continuation is now stored under the new name.
+            // The old one goes only if it is still exactly what this form opened.
+            dropDraftIfMine(olderDraftKey, legacyDraft);
+        }
+    };
     form.addEventListener('input', saveDraft);
+
+    // ---------- When the recipe changed since this edit started ----------
+    const notice = element('div', undefined, 'notice');
+    notice.setAttribute('role', 'status');
+    notice.hidden = true;
+    // latest: { recipe, revision, archived } as read just now; undefined if the recipe is gone;
+    // null if it could not be read (a failed check proves nothing, so it never says the recipe is gone).
+    function showChanged(latest) {
+        const said = latest === null ? 'We could not check the latest version right now. Your draft is kept below. Try again in a moment.'
+            : !latest ? 'This recipe is no longer in the cookbook. Your draft is kept below.'
+                : latest.archived ? 'This recipe was archived since you started. Your draft is kept below. Restore it from the Archive page to edit it.'
+                    : 'This recipe changed since you started. Your draft is kept below.';
+        const parts = [element('p', said)];
+        if (latest) {
+            const details = element('details');
+            details.append(element('summary', 'Show the latest version'), latestVersion(latest.recipe, latest.archived));
+            parts.push(details);
+        }
+        if (latest && !latest.archived) {
+            const restart = button('Start again from the latest version', 'secondary', () => attempt(restart, message, async () => {
+                if (!confirm('Replace your draft with the latest version? Copy anything you want to keep first.')) return;
+                // Read the latest version from the live cookbook first. The saved copy bundled with the site is
+                // never "the latest version", so if only that can be read, nothing changes and the draft stays.
+                forgetBook();
+                const fresh = await loadBook();
+                const recipe = fresh.live && fresh.recipes.find((item) => item.id === original.id);
+                if (!recipe || !Number.isInteger(fresh.revisions.get(original.id))) {
+                    throw new Error('The latest version could not be opened. Your draft is still here.');
+                }
+                dropDraftIfMine(draftKey);
+                dropDraftIfMine(olderDraftKey);
+                form.replaceWith(recipeForm(fresh, recipe));
+            }));
+            parts.push(restart);
+        }
+        notice.replaceChildren(...parts);
+        notice.hidden = false;
+        notice.scrollIntoView({ block: 'center' });
+    }
+    const readLatest = () => readRecipe(original.id).catch(() => null);
+    if (original && draft && draft.baseRevision !== currentRevision) showChanged({ recipe: original, revision: currentRevision, archived: false });
 
     // Returns [control, problem] for everything to fix, in the order shown on the page.
     function findProblems() {
@@ -177,21 +285,30 @@ export function recipeForm(book, original) {
     const done = original ? `#${original.id}` : '#';
     const cancel = button('Cancel', 'secondary', () => {
         if (storage.get(draftKey) && !confirm('Leave without saving your changes?')) return;
-        storage.remove(draftKey);
+        dropDraftIfMine(draftKey);
+        dropDraftIfMine(olderDraftKey);
         location.hash = done;
     });
     const actions = element('div', undefined, 'actions');
     actions.append(save, cancel);
     if (original) {
-        const remove = button('Delete recipe', 'danger', () => {
-            if (!confirm(`Delete ${original.title}? This cannot be undone.`)) return;
-            attempt(remove, message, async () => {
-                await deleteRecipe(original);
-                storage.remove(draftKey);
+        // Recipes are never deleted. Archiving hides one from the book; it can be restored from the Archive page.
+        const archive = button('Archive recipe', 'secondary', () => {
+            if (!confirm(`Archive ${original.title}? It will be hidden from the book. You can restore it from the Archive page.`)) return;
+            attempt(archive, message, async () => {
+                try {
+                    await archiveRecipe(original, currentRevision);
+                } catch (error) {
+                    if (error.hint !== 'revision_conflict') throw error;
+                    showChanged(await readLatest());
+                    throw new Error('Someone else changed this recipe just now, so it was not archived.');
+                }
+                dropDraftIfMine(draftKey);
+                dropDraftIfMine(olderDraftKey);
                 location.hash = '#';
             });
         });
-        actions.append(remove);
+        actions.append(archive);
     }
 
     form.addEventListener('submit', (event) => {
@@ -207,7 +324,7 @@ export function recipeForm(book, original) {
         attempt(save, message, async () => {
             const values = readForm();
             const recipe = {
-                id: original?.id ?? uniqueId(values.title, book.recipes),
+                id: original?.id ?? uniqueId(values.title, book.takenIds),
                 title: values.title.trim(), chef: values.chef.trim(), category: values.category,
                 yield: values.yield.trim(), photo: photoName, sourceUrl: values.sourceUrl.trim(), notes: values.notes.trim(),
                 ingredientGroups: values.groups.filter((group) => group.text.trim())
@@ -217,13 +334,40 @@ export function recipeForm(book, original) {
             };
             const { errors } = checkRecipe(recipe, book.categories);
             if (errors.length) throw new Error(`Please fix: ${errors.join('; ')}.`);
-            await saveRecipe(recipe, original, newPhoto);
-            storage.remove(draftKey);
+            let revision;
+            try {
+                revision = await saveRecipe(recipe, { isNew: !original, baseRevision, newPhoto });
+            } catch (error) {
+                // The draft stays exactly as it is. Show what is saved now, so nothing is lost or overwritten.
+                if (original && (error.hint === 'revision_conflict' || error.uncertain || error.hint === 'recipe_archived')) showChanged(await readLatest());
+                throw error;
+            }
+            // Typing that happened while it saved is kept, not thrown away by leaving the page.
+            if (!sameJson(readForm(), values)) {
+                if (!original) {
+                    // The new recipe now exists: carry on editing it, with the newest typing as its draft.
+                    // The typing moves to the new draft only once it is safely stored there; otherwise the page stays.
+                    const latest = readForm();
+                    const nextKey = `recipes-draft-${userId()}-${recipe.id}`;
+                    if (!storage.set(nextKey, { ...latest, baseRevision: revision }) || !sameDraft(storage.get(nextKey) ?? {}, latest)) {
+                        throw new Error(`Saved as ${recipe.title}. You kept typing while it saved, but this device could not keep those newest changes, so copy them before leaving this page.`);
+                    }
+                    dropDraftIfMine(draftKey, latest);
+                    location.hash = `#/edit/${recipe.id}`;
+                    return;
+                }
+                baseRevision = revision;
+                saveDraft();
+                throw new Error('Saved. You kept typing while it saved, so those newest changes are still here: save again to keep them.');
+            }
+            // Another tab may have kept newer typing for this recipe. Only the draft that was just saved is removed.
+            dropDraftIfMine(draftKey, values);
+            dropDraftIfMine(olderDraftKey, values);
             location.hash = `#${recipe.id}`;
         });
     });
 
-    form.append(element('h1', original ? 'Edit recipe' : 'Add a recipe'), title.wrapper, category.wrapper,
+    form.append(element('h1', original ? 'Edit recipe' : 'Add a recipe'), notice, draftWarning, title.wrapper, category.wrapper,
         photo.wrapper, photoMessage, photoBox, groups,
         button('Add another group', 'secondary', () => addGroup({ name: '', text: '' })),
         steps.wrapper, chef.wrapper, amount.wrapper, notes.wrapper, source.wrapper, message, actions);
