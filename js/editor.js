@@ -339,7 +339,6 @@ export function recipeForm(book, original) {
                 if (!original) {
                     // The new recipe now exists: carry on editing it, with the newest typing as its draft.
                     // The typing moves to the new draft only once it is safely stored there; otherwise the page stays.
-                    book.takenIds.add(recipe.id);
                     const latest = readForm();
                     const nextKey = `recipes-draft-${userId()}-${recipe.id}`;
                     if (!storage.set(nextKey, { ...latest, baseRevision: revision }) || !sameDraft(storage.get(nextKey) ?? {}, latest)) {
