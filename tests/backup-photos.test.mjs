@@ -1,5 +1,7 @@
-// The photo backup (Codex HIGH-02, HIGH-03): works before the history migration without a login, needs the
-// history after it, fails visibly when the history cannot be read, reads page by page, and is verifiable.
+// The recovery backup (Codex round 2 HIGH-02/HIGH-03, round 3 HIGH-01/HIGH-03/MEDIUM-01):
+// the mode is chosen, never guessed; with history it signs in before reading anything; it saves every
+// recipe (archived ones too) and every version; it reads every page whatever the server's page size;
+// it fails visibly when anything is missing; and a backup can be checked later.
 import { beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
@@ -9,63 +11,119 @@ import { join } from 'node:path';
 const stored = new Map();
 globalThis.localStorage = { getItem: (key) => stored.get(key) ?? null, setItem: (key, value) => stored.set(key, value), removeItem: (key) => stored.delete(key) };
 const { fakeSupabase } = await import('./fake-supabase.mjs');
-const { backupPhotos, verifyBackup } = await import('../scripts/backup-photos.mjs');
+const { backupPhotos, readAll, verifyBackup } = await import('../scripts/backup-photos.mjs');
 const { signInAgent } = await import('../scripts/recipe-actions.mjs');
 
 const row = (id, photo) => ({ id, title: id, chef: '', category: 'Breads', yield: '', photo, source_url: '', notes: '', ingredient_groups: [], instructions: [] });
 const signIn = () => signInAgent('agent@example.com', 'right');
+const json = (name) => JSON.parse(readFileSync(join(folder, name), 'utf8'));
 let folder;
-beforeEach(() => { folder = mkdtempSync(join(tmpdir(), 'photos-')); });
+beforeEach(() => { folder = mkdtempSync(join(tmpdir(), 'backup-')); });
 
-test('Before the history migration: no login needed, every recipe photo is copied, and it verifies', async () => {
+test('No mode, no backup: the mode is always chosen, never guessed', async () => {
+    globalThis.fetch = fakeSupabase({ history: false }).fetch;
+    await assert.rejects(backupPhotos(folder), /Choose the backup mode/);
+});
+
+test('Before the history migration: no login, every recipe and photo saved, and it verifies', async () => {
     const fake = fakeSupabase({ history: false, recipes: [row('pie', 'upload-a.jpg'), row('bread', 'bread.jpg')] });
     fake.photos.set('upload-a.jpg', 'A');
     globalThis.fetch = fake.fetch;
-    const manifest = await backupPhotos(folder); // no signIn given: must not need one
-    assert.equal(manifest.mode, 'before history');
+    const manifest = await backupPhotos(folder, { mode: 'before-history' });
+    assert.equal(manifest.mode, 'before-history');
     assert.deepEqual(manifest.files.map(({ name }) => name), ['upload-a.jpg']);
+    assert.deepEqual(json('recipes.json').map(({ id }) => id).sort(), ['bread', 'pie']);
+    assert.ok(!fake.log.some((line) => line.includes('/auth/')), 'no login was used');
     assert.deepEqual(verifyBackup(folder), []);
     writeFileSync(join(folder, 'upload-a.jpg'), 'changed');
     assert.match(verifyBackup(folder).join(), /changed since the backup/);
 });
 
-test('After the migration: the agent signs in and old photos from the history are included', async () => {
-    const fake = fakeSupabase({ recipes: [row('pie', 'upload-new.jpg')], versions: [{ photo: 'upload-old.jpg' }, { photo: 'upload-new.jpg' }] });
+test('Before-history mode refuses once the history exists (visitors are refused the table), so it never downgrades', async () => {
+    const fake = fakeSupabase({ recipes: [row('pie', 'upload-a.jpg')] });
+    fake.photos.set('upload-a.jpg', 'A');
+    globalThis.fetch = fake.fetch;
+    await assert.rejects(backupPhotos(folder, { mode: 'before-history' }), /history is already in place.*--with-history/);
+});
+
+test('With history: signs in before reading anything, even though visitors are refused the history', async () => {
+    const fake = fakeSupabase({ recipes: [row('pie', 'upload-new.jpg')], versions: [{ photo: 'upload-old.jpg' }] });
     fake.photos.set('upload-new.jpg', 'N'); fake.photos.set('upload-old.jpg', 'O');
     globalThis.fetch = fake.fetch;
-    await assert.rejects(backupPhotos(folder), /needs the agent's login/);
-    const manifest = await backupPhotos(folder, { signIn });
-    assert.equal(manifest.mode, 'with history');
+    // The exact failure Codex reproduced: a visitor's read of the history is a permission error.
+    await assert.rejects(fetch('https://x.supabase.co/rest/v1/recipe_versions?select=id').then(async (r) => { if (!r.ok) throw new Error((await r.json()).message); }),
+        /permission denied for table recipe_versions/);
+    await assert.rejects(backupPhotos(folder, { mode: 'with-history' }), /needs the agent's login/);
+    fake.log.length = 0;
+    const manifest = await backupPhotos(folder, { mode: 'with-history', signIn });
+    const firstRead = fake.log.findIndex((line) => line.startsWith('GET /rest/v1/'));
+    const login = fake.log.findIndex((line) => line.includes('/auth/v1/token'));
+    assert.ok(login >= 0 && login < firstRead, 'the login comes before the first read');
+    assert.equal(manifest.mode, 'with-history');
     assert.deepEqual(manifest.files.map(({ name }) => name), ['upload-new.jpg', 'upload-old.jpg']);
     assert.deepEqual(verifyBackup(folder), []);
 });
 
-test('If the history cannot be read, the backup fails instead of skipping it', async () => {
-    const fake = fakeSupabase({ recipes: [row('pie', 'upload-a.jpg')], versions: [{ photo: 'upload-a.jpg' }] });
+test('The recovery backup keeps archived recipes and the full history: ancestry, attribution and photos', async () => {
+    const fake = fakeSupabase({ recipes: [row('pie', 'upload-pie.jpg'), row('old-pie', 'upload-old.jpg')] });
+    fake.photos.set('upload-pie.jpg', 'P'); fake.photos.set('upload-old.jpg', 'O');
+    fake.find('old-pie').archived_at = '2026-12-21T00:00:00Z';
+    const first = fake.recipe_versions.find((v) => v.recipe_id === 'pie');
+    fake.recipe_versions.push({ id: 99, recipe_id: 'pie', revision: 2, parent_version_id: first.id, actor: 'kaylee', via: 'web',
+        origin: 'edit', note: 'less sugar', content: { ...first.content, photo: 'upload-pie.jpg' } });
+    fake.find('pie').current_version_id = 99;
+    globalThis.fetch = fake.fetch;
+    const manifest = await backupPhotos(folder, { mode: 'with-history', signIn });
+    assert.equal(manifest.archivedRecipes, 1);
+    const recipes = json('recipes.json');
+    assert.equal(recipes.find(({ id }) => id === 'old-pie').archived_at, '2026-12-21T00:00:00Z');
+    const versions = json('versions.json');
+    const edit = versions.find(({ id }) => id === 99);
+    assert.deepEqual([edit.parent_version_id, edit.actor, edit.via, edit.note, edit.content.photo], [first.id, 'kaylee', 'web', 'less sugar', 'upload-pie.jpg']);
+    assert.deepEqual(verifyBackup(folder), []);
+    // A version removed from the backup is caught: the current version no longer resolves.
+    writeFileSync(join(folder, 'versions.json'), JSON.stringify(versions.filter(({ id }) => id !== 99)));
+    assert.match(verifyBackup(folder).join(), /versions.json: file changed[\s\S]*current version is missing/);
+});
+
+test('If the history cannot be read, is empty or does not add up, the backup fails instead of skipping it', async () => {
+    const fake = fakeSupabase({ recipes: [row('pie', 'upload-a.jpg')] });
     fake.photos.set('upload-a.jpg', 'A');
     globalThis.fetch = fake.fetch;
     fake.historyBroken = true;
-    await assert.rejects(backupPhotos(folder, { signIn }));
+    await assert.rejects(backupPhotos(folder, { mode: 'with-history', signIn }));
     fake.historyBroken = false;
+    const kept = fake.recipe_versions;
     fake.recipe_versions = [];
-    await assert.rejects(backupPhotos(folder, { signIn }), /history came back empty/);
+    await assert.rejects(backupPhotos(folder, { mode: 'with-history', signIn }), /history came back empty/);
+    fake.recipe_versions = kept.map((v) => ({ ...v, parent_version_id: 12345 }));
+    await assert.rejects(backupPhotos(folder, { mode: 'with-history', signIn }), /does not add up.*parent is missing/);
 });
 
 test('A missing photo fails the backup and is named in the manifest', async () => {
     const fake = fakeSupabase({ history: false, recipes: [row('pie', 'upload-gone.jpg')] });
     globalThis.fetch = fake.fetch;
-    await assert.rejects(backupPhotos(folder), /upload-gone.jpg/);
-    const manifest = JSON.parse(readFileSync(join(folder, 'manifest.json'), 'utf8'));
-    assert.deepEqual(manifest.missing.map(({ name }) => name), ['upload-gone.jpg']);
+    await assert.rejects(backupPhotos(folder, { mode: 'before-history' }), /upload-gone.jpg/);
+    assert.deepEqual(json('manifest.json').missing.map(({ name }) => name), ['upload-gone.jpg']);
     assert.match(verifyBackup(folder).join(), /missing/);
 });
 
-test('More history than one page: every page is read', async () => {
+test('The server sends smaller pages than asked (Codex: 1,250 rows, 500 per page): every row is still read', async () => {
+    const fake = fakeSupabase({ history: false, pageLimit: 500,
+        recipes: Array.from({ length: 1250 }, (_, i) => row(`r${String(i).padStart(4, '0')}`, '')) });
+    globalThis.fetch = fake.fetch;
+    const rows = await readAll('recipes?select=*');
+    assert.equal(rows.length, 1250);
+    assert.equal(new Set(rows.map(({ id }) => id)).size, 1250);
+});
+
+test('More history than one page: every version and photo is included', async () => {
     const versions = Array.from({ length: 2500 }, (_, i) => ({ photo: `upload-${String(i).padStart(4, '0')}.jpg` }));
-    const fake = fakeSupabase({ recipes: [row('pie', '')], versions });
+    const fake = fakeSupabase({ recipes: [row('pie', '')], versions, pageLimit: 700 });
     for (const { photo } of versions) fake.photos.set(photo, 'x');
     globalThis.fetch = fake.fetch;
-    const manifest = await backupPhotos(folder, { signIn });
-    assert.equal(manifest.versionsRead, 2500);
+    const manifest = await backupPhotos(folder, { mode: 'with-history', signIn });
+    assert.equal(manifest.versionsRead, 2501);
     assert.equal(manifest.copied, 2500);
+    assert.deepEqual(verifyBackup(folder), []);
 });

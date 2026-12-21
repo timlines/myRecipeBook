@@ -209,6 +209,13 @@ export function recipeForm(book, original) {
         } else if (olderDraftKey !== draftKey) storage.remove(olderDraftKey); // now safely kept under the new name
     };
     form.addEventListener('input', saveDraft);
+    // Removes a stored draft only if it still holds what this form holds. Another tab's newer typing for the
+    // same recipe, or anything this form never showed, is never thrown away.
+    const sameDraft = (a, b) => sameJson({ ...a, baseRevision: undefined }, { ...b, baseRevision: undefined });
+    const dropDraftIfMine = (key, values = readForm()) => {
+        const stored = storage.get(key);
+        if (stored && sameDraft(stored, values)) storage.remove(key);
+    };
 
     // ---------- When the recipe changed since this edit started ----------
     const notice = element('div', undefined, 'notice');
@@ -230,13 +237,16 @@ export function recipeForm(book, original) {
         if (latest && !latest.archived) {
             const restart = button('Start again from the latest version', 'secondary', () => attempt(restart, message, async () => {
                 if (!confirm('Replace your draft with the latest version? Copy anything you want to keep first.')) return;
-                // Read the latest version first. The draft is removed only once the new form is ready.
+                // Read the latest version from the live cookbook first. The saved copy bundled with the site is
+                // never "the latest version", so if only that can be read, nothing changes and the draft stays.
                 forgetBook();
                 const fresh = await loadBook();
-                const recipe = fresh.recipes.find((item) => item.id === original.id);
-                if (!recipe) throw new Error('The latest version could not be opened. Your draft is still here.');
-                storage.remove(draftKey);
-                storage.remove(olderDraftKey);
+                const recipe = fresh.live && fresh.recipes.find((item) => item.id === original.id);
+                if (!recipe || !Number.isInteger(fresh.revisions.get(original.id))) {
+                    throw new Error('The latest version could not be opened. Your draft is still here.');
+                }
+                dropDraftIfMine(draftKey);
+                dropDraftIfMine(olderDraftKey);
                 form.replaceWith(recipeForm(fresh, recipe));
             }));
             parts.push(restart);
@@ -267,7 +277,8 @@ export function recipeForm(book, original) {
     const done = original ? `#${original.id}` : '#';
     const cancel = button('Cancel', 'secondary', () => {
         if (storage.get(draftKey) && !confirm('Leave without saving your changes?')) return;
-        storage.remove(draftKey);
+        dropDraftIfMine(draftKey);
+        dropDraftIfMine(olderDraftKey);
         location.hash = done;
     });
     const actions = element('div', undefined, 'actions');
@@ -284,7 +295,8 @@ export function recipeForm(book, original) {
                     showChanged(await readLatest());
                     throw new Error('Someone else changed this recipe just now, so it was not archived.');
                 }
-                storage.remove(draftKey);
+                dropDraftIfMine(draftKey);
+                dropDraftIfMine(olderDraftKey);
                 location.hash = '#';
             });
         });
@@ -326,8 +338,14 @@ export function recipeForm(book, original) {
             if (!sameJson(readForm(), values)) {
                 if (!original) {
                     // The new recipe now exists: carry on editing it, with the newest typing as its draft.
-                    storage.set(`recipes-draft-${userId()}-${recipe.id}`, { ...readForm(), baseRevision: revision });
-                    storage.remove(draftKey);
+                    // The typing moves to the new draft only once it is safely stored there; otherwise the page stays.
+                    book.takenIds.add(recipe.id);
+                    const latest = readForm();
+                    const nextKey = `recipes-draft-${userId()}-${recipe.id}`;
+                    if (!storage.set(nextKey, { ...latest, baseRevision: revision }) || !sameDraft(storage.get(nextKey) ?? {}, latest)) {
+                        throw new Error(`Saved as ${recipe.title}. You kept typing while it saved, but this device could not keep those newest changes, so copy them before leaving this page.`);
+                    }
+                    dropDraftIfMine(draftKey, latest);
                     location.hash = `#/edit/${recipe.id}`;
                     return;
                 }
@@ -336,9 +354,8 @@ export function recipeForm(book, original) {
                 throw new Error('Saved. You kept typing while it saved, so those newest changes are still here: save again to keep them.');
             }
             // Another tab may have kept newer typing for this recipe. Only the draft that was just saved is removed.
-            const stored = storage.get(draftKey);
-            if (!stored || sameJson({ ...stored, baseRevision: undefined }, { ...values, baseRevision: undefined })) storage.remove(draftKey);
-            storage.remove(olderDraftKey);
+            dropDraftIfMine(draftKey, values);
+            dropDraftIfMine(olderDraftKey, values);
             location.hash = `#${recipe.id}`;
         });
     });

@@ -4,8 +4,11 @@
 // deletes, sign-in, and ingredients with their keys rearranged. The real rules are tested against a
 // real database by tests/db/run.sh.
 // history: false acts like the database before the history migration (no recipe_versions table).
+// With history, every recipe gets a first version (after any extra versions given), as the real migration does,
+// and visitors are refused the history table exactly as the real grants refuse them.
+// pageLimit: the most rows the server returns per request, whatever the request asks for.
 export function fakeSupabase({ recipes = [], categories = ['Breads', 'Desserts'], password = 'right', agent = true, owner = false,
-    history = true, versions = [] } = {}) {
+    history = true, versions = [], pageLimit = Infinity } = {}) {
     let clock = Date.UTC(2026, 11, 20);
     const stamp = () => new Date(clock += 1000).toISOString().replace('Z', '456+00:00');
     const rearrange = (value) => {
@@ -19,7 +22,7 @@ export function fakeSupabase({ recipes = [], categories = ['Breads', 'Desserts']
     const store = (row, revision = 1) => ({ ...row, ingredient_groups: rearrange(row.ingredient_groups), revision, updated_at: stamp() });
     const fake = {
         recipes: recipes.map((row) => ({ archived_at: null, ...store(row) })), photos: new Map(), log: [],
-        recipe_versions: versions.map((content, index) => ({ id: index + 1, content })), historyBroken: false,
+        recipe_versions: [], historyBroken: false,
         offlineAfter: Infinity, beforeWrite: null, loseAnswer: false,
         categories: categories.map((name, index) => ({ name, position: index + 1 })),
         // Someone else saves in the app, at any moment.
@@ -29,6 +32,14 @@ export function fakeSupabase({ recipes = [], categories = ['Breads', 'Desserts']
         find: (id) => fake.recipes.find((row) => row.id === id),
         writes: () => fake.log.filter((line) => !line.startsWith('GET') && !line.includes('/auth/')),
     };
+    if (history) {
+        fake.recipe_versions = versions.map((content, index) => ({ id: index + 1, recipe_id: fake.recipes[0]?.id, revision: 0, parent_version_id: null, content }));
+        for (const row of fake.recipes) {
+            const id = fake.recipe_versions.length + 1;
+            fake.recipe_versions.push({ id, recipe_id: row.id, revision: 1, parent_version_id: null, content: pick(row) });
+            row.current_version_id = id;
+        }
+    }
     const reply = (data, status = 200) => new Response(JSON.stringify(data), { status });
     const refuse = (status, hint, details) => reply({ code: `PT${status}`, message: hint, hint, details: details && JSON.stringify(details) }, status);
 
@@ -111,11 +122,12 @@ export function fakeSupabase({ recipes = [], categories = ['Breads', 'Desserts']
         if (table === 'recipe_versions') {
             if (!history) return reply({ code: 'PGRST205', message: 'Could not find the table' }, 404);
             if (fake.historyBroken) return reply({ message: 'server error' }, 500);
-            if (!signedIn) return reply([]); // only editors can read the history
+            // Only editors can read the history: the real grants refuse visitors outright.
+            if (!signedIn) return reply({ code: '42501', message: 'permission denied for table recipe_versions' }, 401);
         }
         // Visitors never see archived recipes. Editors who are signed in do.
         const visible = (row) => table !== 'recipes' || signedIn || !row.archived_at;
-        const limit = Number(searchParams.get('limit') ?? Infinity);
+        const limit = Math.min(Number(searchParams.get('limit') ?? Infinity), pageLimit);
         const offset = Number(searchParams.get('offset') ?? 0);
         const matches = (row) => [...searchParams].every(([key, value]) => {
             if (value === 'is.null') return row[key] === null || row[key] === undefined;
