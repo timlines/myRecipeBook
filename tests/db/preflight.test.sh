@@ -7,8 +7,8 @@ P="psql -h localhost -p ${PGPORT:-54329} -U postgres -d cookbook -q -v ON_ERROR_
 STOP_BEFORE=20261221090000 "$here/reset.sh" $seed
 $P -c "insert into auth.users (id) values ('00000000-0000-0000-0000-0000000000a1'), ('00000000-0000-0000-0000-0000000000a2'), ('00000000-0000-0000-0000-0000000000a3');
        insert into public.editors values ('00000000-0000-0000-0000-0000000000a1', true), ('00000000-0000-0000-0000-0000000000a2', true), ('00000000-0000-0000-0000-0000000000a3', false);"
-start() { "${POSTGREST:-/home/claude/bed/postgrest}" "$here/postgrest.conf" >/tmp/postgrest.log 2>&1 & pid=$!
-          for i in $(seq 1 30); do curl -sf localhost:54330 >/dev/null && break; sleep 0.3; done; }
+start() { "$here/postgrest.sh" >/tmp/postgrest.log 2>&1 & pid=$!
+          for i in $(seq 1 30); do curl -sf localhost:${RESTPORT:-54330} >/dev/null && break; sleep 0.3; done; }
 start; trap 'kill $pid 2>/dev/null' EXIT
 node "$here/preflight.test.mjs" before
 kill $pid; wait $pid 2>/dev/null || true

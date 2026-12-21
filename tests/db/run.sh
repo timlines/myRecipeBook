@@ -1,5 +1,8 @@
 #!/bin/bash
 # Runs every database test against a fresh local database. Never touches production.
+# Ports: PGPORT (Postgres, default 54329) and RESTPORT (PostgREST, default 54330), e.g.
+#   PGPORT=57486 RESTPORT=57487 tests/db/run.sh seed.sql
+# Every script, PostgREST included (via postgrest.sh), uses the same PGPORT, so all checks hit one database.
 # Prints each check, then counts what actually ran, by suite. Any failure ends it with a non-zero exit.
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -27,7 +30,7 @@ suite() {
     { "$@" 2>&1 || echo "FAIL: $name exited with an error"; } | { grep -oE "(ok [0-9A-Z]+[a-z]? .*|FAIL.*|not ok.*|ERROR.*|[A-Za-z]*Error.*)" || true; } \
         | sed -u "s/^\(ok .*\)$/\1 [$name]/" | tee -a "$log"
 }
-waitForRest() { for i in $(seq 1 30); do curl -sf localhost:54330 >/dev/null && return; sleep 0.3; done; echo "FAIL: PostgREST did not start" | tee -a "$log"; return 1; }
+waitForRest() { for i in $(seq 1 30); do curl -sf localhost:${RESTPORT:-54330} >/dev/null && return; sleep 0.3; done; echo "FAIL: PostgREST did not start" | tee -a "$log"; return 1; }
 
 "$here/reset.sh" $seed
 PGOPTIONS="-c client_min_messages=notice" suite sql $PSQL -f "$here/database.test.sql"
@@ -39,7 +42,7 @@ $PSQL -c "
   insert into public.editors (user_id) values ('00000000-0000-0000-0000-00000000000a');
   insert into public.recipes (id, title, category, ingredient_groups, instructions)
   select 'pancakes', 'Pancakes', 'Breakfast', '[]', '[]' where not exists (select 1 from public.recipes where id = 'pancakes');"
-"${POSTGREST:-/home/claude/bed/postgrest}" "$here/postgrest.conf" >/tmp/postgrest.log 2>&1 & pid=$!
+"$here/postgrest.sh" >/tmp/postgrest.log 2>&1 & pid=$!
 waitForRest
 suite http node "$here/rest.test.mjs"
 kill $pid; wait $pid 2>/dev/null || true; pid=

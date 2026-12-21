@@ -4,7 +4,7 @@
 import { createHmac } from 'node:crypto';
 import assert from 'node:assert/strict';
 
-const BASE = 'http://localhost:54330';
+const BASE = `http://localhost:${process.env.RESTPORT ?? 54330}`; // the port run.sh gave PostgREST
 const SECRET = 'local-test-secret-local-test-secret-123';
 const b64 = (value) => Buffer.from(JSON.stringify(value)).toString('base64url');
 const token = (sub) => {
