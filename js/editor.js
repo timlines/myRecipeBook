@@ -113,8 +113,11 @@ export function recipeForm(book, original) {
     const olderDraftKey = `recipes-draft-${original?.id ?? 'new'}`; // drafts saved before revisions existed
     let draft = storage.get(draftKey);
     // A draft saved before revisions existed: its starting revision is unknown, so it is treated as out of date.
-    // It is kept under its old name until it is safely saved under the new one.
-    if (!draft && storage.get(olderDraftKey)) draft = storage.get(olderDraftKey);
+    // It is opened only when this person has no newer draft, and kept under its old name until its content
+    // is safely saved under the new one. If both exist, the old one is never touched: it may be someone else's.
+    const legacyDraft = olderDraftKey !== draftKey ? storage.get(olderDraftKey) : null;
+    const openedLegacy = !draft && Boolean(legacyDraft);
+    if (openedLegacy) draft = legacyDraft;
     const currentRevision = original && book.revisions.get(original.id);
     // The revision this edit started from. A restored draft keeps its own, even if the book is newer:
     // saving it then is refused instead of silently replacing someone else's change.
@@ -202,13 +205,6 @@ export function recipeForm(book, original) {
             notes: notes.control.value, sourceUrl: source.control.value,
         };
     }
-    const draftWarning = element('p', undefined, 'hint');
-    const saveDraft = () => {
-        if (!storage.set(draftKey, { ...readForm(), baseRevision })) {
-            draftWarning.textContent = 'This device cannot keep a draft right now, so unsaved typing may be lost if the page reloads.';
-        } else if (olderDraftKey !== draftKey) storage.remove(olderDraftKey); // now safely kept under the new name
-    };
-    form.addEventListener('input', saveDraft);
     // Removes a stored draft only if it still holds what this form holds. Another tab's newer typing for the
     // same recipe, or anything this form never showed, is never thrown away.
     const sameDraft = (a, b) => sameJson({ ...a, baseRevision: undefined }, { ...b, baseRevision: undefined });
@@ -216,6 +212,18 @@ export function recipeForm(book, original) {
         const stored = storage.get(key);
         if (stored && sameDraft(stored, values)) storage.remove(key);
     };
+    const draftWarning = element('p', undefined, 'hint');
+    const saveDraft = () => {
+        const values = readForm();
+        if (!storage.set(draftKey, { ...values, baseRevision }) || !sameDraft(storage.get(draftKey) ?? {}, values)) {
+            draftWarning.textContent = 'This device cannot keep a draft right now, so unsaved typing may be lost if the page reloads.';
+        } else if (openedLegacy) {
+            // This form started from the old draft and its continuation is now stored under the new name.
+            // The old one goes only if it is still exactly what this form opened.
+            dropDraftIfMine(olderDraftKey, legacyDraft);
+        }
+    };
+    form.addEventListener('input', saveDraft);
 
     // ---------- When the recipe changed since this edit started ----------
     const notice = element('div', undefined, 'notice');

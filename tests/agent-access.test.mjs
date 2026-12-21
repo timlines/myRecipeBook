@@ -278,3 +278,37 @@ test('A new recipe cannot reuse an archived recipe\'s id', async () => {
     assert.match(output, /an archived recipe has this id/);
     assert.equal(fake.find('chili').notes, '');
 });
+
+// Codex round 4 HIGH-01: a real login check for the rollout, before and after the history migration.
+test('check-login before the history migration: right login passes, wrong password and owner logins fail', async () => {
+    const useFake = (options) => { fake = fakeSupabase({ password: PASSWORD, history: false, ...options }); globalThis.fetch = fake.fetch; };
+    useFake({ owner: false });
+    assert.equal(await run(['check-login']), 0);
+    assert.match(output, /login works.*not an owner.*check again after M1/);
+    assert.ok(fake.log.some((line) => line.includes('/auth/v1/token')), 'it really signs in');
+    assert.ok(!fake.log.some((line) => line.includes('/rest/v1/recipes')), 'it reads nothing that needs the new columns');
+    assert.ok(fake.log.at(-1).includes('/auth/v1/logout'), 'it signs out again');
+
+    useFake({ owner: false });
+    writeFileSync(join(root, '.env.agent'), `AGENT_EMAIL='agent@example.com'\nAGENT_PASSWORD='wrong'\n`);
+    await assert.rejects(run(['check-login']));
+    writeFileSync(join(root, '.env.agent'), `AGENT_EMAIL='agent@example.com'\nAGENT_PASSWORD='${PASSWORD}'\n`);
+
+    useFake({ owner: true });
+    await assert.rejects(run(['check-login']), /owner's account/);
+    useFake({});
+    fake.notEditor = true;
+    await assert.rejects(run(['check-login']), /cannot edit the cookbook/);
+    assert.equal(fake.writes().length, 0);
+});
+
+test('check-login after the history migration: only the marked agent, never an owner', async () => {
+    output = '';
+    assert.equal(await run(['check-login']), 0);
+    assert.match(output, /marked as the agent/);
+    for (const options of [{ agent: false }, { agent: true, owner: true }]) {
+        fake = fakeSupabase({ password: PASSWORD, ...options });
+        globalThis.fetch = fake.fetch;
+        await assert.rejects(run(['check-login']), /not marked as the agent, or it is an owner/);
+    }
+});

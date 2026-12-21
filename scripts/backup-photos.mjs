@@ -19,13 +19,15 @@ import { signInAgent } from './recipe-actions.mjs';
 
 export const MODES = ['before-history', 'with-history'];
 const PAGE = 1000;
+const MAX_PAGES = 10000; // far beyond any family cookbook; stops a read that never ends
 const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');
 
 // Reads every row of a query in a fixed order. It moves on by the number of rows actually returned and
 // stops only when the server returns none, so a server that sends smaller pages than asked loses nothing.
 export async function readAll(query) {
     const rows = [];
-    for (;;) {
+    for (let pages = 0; ; pages += 1) {
+        if (pages >= MAX_PAGES) throw new Error(`Reading ${query.split('?')[0]} never finished (over ${MAX_PAGES} pages), so the backup stopped.`);
         const page = await readRows(`${query}&order=id&limit=${PAGE}&offset=${rows.length}`);
         if (!page.length) break;
         rows.push(...page);
@@ -49,19 +51,54 @@ async function confirmNoHistoryYet() {
     throw new Error('The history is already in place, so run the backup with --with-history.');
 }
 
-// Checks that the history accounts for every recipe: each recipe's current version and each version's
-// parent are in the backup. Returns the problems found (empty means it adds up).
+// Checks that the history and the recipes agree, the way the database keeps them:
+//   every version belongs to a recipe in the backup, and no recipe has two versions with the same revision;
+//   each recipe's current version is its own, has the recipe's revision, and no newer version exists;
+//   each version's parent is the same recipe's version one revision before it, and only revision 1 has none.
+// Returns the problems found (empty means it adds up).
 export function checkHistory(recipes, versions) {
-    const ids = new Set(versions.map((version) => version.id));
     const problems = [];
-    for (const recipe of recipes) {
-        if (recipe.current_version_id == null) problems.push(`${recipe.id}: has no current version`);
-        else if (!ids.has(recipe.current_version_id)) problems.push(`${recipe.id}: its current version is missing`);
-    }
+    const recipeIds = new Set(recipes.map((recipe) => recipe.id));
+    const byId = new Map(versions.map((version) => [version.id, version]));
+    const newest = new Map();
+    const seen = new Set();
     for (const version of versions) {
-        if (version.parent_version_id != null && !ids.has(version.parent_version_id)) problems.push(`version ${version.id}: its parent is missing`);
+        if (!recipeIds.has(version.recipe_id)) problems.push(`version ${version.id}: its recipe ${version.recipe_id} is not in the backup`);
+        const key = `${version.recipe_id}#${version.revision}`;
+        if (seen.has(key)) problems.push(`${version.recipe_id}: two versions have revision ${version.revision}`);
+        seen.add(key);
+        newest.set(version.recipe_id, Math.max(newest.get(version.recipe_id) ?? 0, version.revision));
+        if (version.parent_version_id == null) {
+            if (version.revision !== 1) problems.push(`version ${version.id}: revision ${version.revision} has no parent`);
+            continue;
+        }
+        const parent = byId.get(version.parent_version_id);
+        if (!parent) problems.push(`version ${version.id}: its parent is missing`);
+        else if (parent.recipe_id !== version.recipe_id) problems.push(`version ${version.id}: its parent belongs to ${parent.recipe_id}`);
+        else if (parent.revision !== version.revision - 1) problems.push(`version ${version.id}: its parent is revision ${parent.revision}, not ${version.revision - 1}`);
+    }
+    for (const recipe of recipes) {
+        const current = byId.get(recipe.current_version_id);
+        if (recipe.current_version_id == null) problems.push(`${recipe.id}: has no current version`);
+        else if (!current) problems.push(`${recipe.id}: its current version is missing`);
+        else if (current.recipe_id !== recipe.id) problems.push(`${recipe.id}: its current version belongs to ${current.recipe_id}`);
+        else if (current.revision !== recipe.revision) problems.push(`${recipe.id}: is at revision ${recipe.revision} but its current version is ${current.revision}`);
+        if ((newest.get(recipe.id) ?? 0) > recipe.revision) problems.push(`${recipe.id}: a newer version (${newest.get(recipe.id)}) exists than the recipe's revision ${recipe.revision}`);
     }
     return problems;
+}
+
+// Reads the recipes and the history so that they belong together. Someone saving between the two reads
+// would make them disagree, so the recipes are read again afterwards; if anything moved, it tries again.
+const fingerprint = (rows) => JSON.stringify(rows.map((row) => [row.id, row.revision, row.current_version_id, row.archived_at]));
+export async function readConsistent({ attempts = 3 } = {}) {
+    for (let attempt = 1; attempt <= attempts; attempt += 1) {
+        const recipes = await readAll('recipes?select=*');
+        const versions = await readAll('recipe_versions?select=*');
+        const after = await readAll('recipes?select=*');
+        if (fingerprint(recipes) === fingerprint(after)) return { recipes: after, versions };
+    }
+    throw new Error(`The cookbook kept changing during the backup (${attempts} tries), so nothing reliable could be saved. Pause editing and try again.`);
 }
 
 // Takes the backup into folder: recipes.json, versions.json (with history), every uploaded photo and manifest.json.
@@ -75,8 +112,7 @@ export async function backupPhotos(folder, { mode, signIn } = {}) {
         await confirmNoHistoryYet();
     }
     try {
-        const recipes = await readAll('recipes?select=*');
-        const versions = withHistory ? await readAll('recipe_versions?select=*') : [];
+        const { recipes, versions } = withHistory ? await readConsistent() : { recipes: await readAll('recipes?select=*'), versions: [] };
         if (withHistory && !versions.length) throw new Error('The history came back empty, so the backup would be incomplete.');
         if (withHistory) {
             const problems = checkHistory(recipes, versions);

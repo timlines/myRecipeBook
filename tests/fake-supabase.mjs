@@ -4,7 +4,7 @@
 // deletes, sign-in, and ingredients with their keys rearranged. The real rules are tested against a
 // real database by tests/db/run.sh.
 // history: false acts like the database before the history migration (no recipe_versions table).
-// With history, every recipe gets a first version (after any extra versions given), as the real migration does,
+// With history, every recipe gets a version for its current state (after any extra versions given), as the database does,
 // and visitors are refused the history table exactly as the real grants refuse them.
 // pageLimit: the most rows the server returns per request, whatever the request asks for.
 export function fakeSupabase({ recipes = [], categories = ['Breads', 'Desserts'], password = 'right', agent = true, owner = false,
@@ -23,7 +23,7 @@ export function fakeSupabase({ recipes = [], categories = ['Breads', 'Desserts']
     const fake = {
         recipes: recipes.map((row) => ({ archived_at: null, ...store(row) })), photos: new Map(), log: [],
         recipe_versions: [], historyBroken: false,
-        offlineAfter: Infinity, beforeWrite: null, loseAnswer: false,
+        offlineAfter: Infinity, beforeWrite: null, loseAnswer: false, notEditor: false,
         categories: categories.map((name, index) => ({ name, position: index + 1 })),
         // Someone else saves in the app, at any moment.
         personEdits(id, change) {
@@ -33,11 +33,19 @@ export function fakeSupabase({ recipes = [], categories = ['Breads', 'Desserts']
         writes: () => fake.log.filter((line) => !line.startsWith('GET') && !line.includes('/auth/')),
     };
     if (history) {
-        fake.recipe_versions = versions.map((content, index) => ({ id: index + 1, recipe_id: fake.recipes[0]?.id, revision: 0, parent_version_id: null, content }));
+        // Extra versions given are the first recipe's earlier history, chained one revision apart as the database
+        // keeps them. Each recipe's current state is its newest version.
+        const add = (recipeId, content) => {
+            const parent = fake.recipe_versions.findLast((version) => version.recipe_id === recipeId);
+            const version = { id: fake.recipe_versions.length + 1, recipe_id: recipeId, revision: (parent?.revision ?? 0) + 1,
+                parent_version_id: parent?.id ?? null, content };
+            fake.recipe_versions.push(version);
+            return version;
+        };
+        versions.forEach((content) => add(fake.recipes[0]?.id, content));
         for (const row of fake.recipes) {
-            const id = fake.recipe_versions.length + 1;
-            fake.recipe_versions.push({ id, recipe_id: row.id, revision: 1, parent_version_id: null, content: pick(row) });
-            row.current_version_id = id;
+            const version = add(row.id, pick(row));
+            Object.assign(row, { current_version_id: version.id, revision: version.revision });
         }
     }
     const reply = (data, status = 200) => new Response(JSON.stringify(data), { status });
@@ -96,7 +104,11 @@ export function fakeSupabase({ recipes = [], categories = ['Breads', 'Desserts']
                 : reply({ error_code: 'invalid_credentials' }, 400);
         }
         if (pathname === '/auth/v1/logout') return reply({});
-        if (pathname === '/rest/v1/editors') return reply(signedIn ? [{ user_id: 'agent', is_agent: agent, is_owner: owner }] : []);
+        // Before the history migration the editors table has only can_delete; after it, is_agent and is_owner.
+        if (pathname === '/rest/v1/editors') {
+            if (!signedIn || fake.notEditor) return reply([]);
+            return reply([history ? { user_id: 'agent', is_agent: agent, is_owner: owner } : { user_id: 'agent', can_delete: owner }]);
+        }
         if (isWrite && !signedIn) return reply({ code: '42501', message: 'not allowed' }, 401);
         if (isWrite) { const hook = fake.beforeWrite; fake.beforeWrite = null; hook?.(); }
 

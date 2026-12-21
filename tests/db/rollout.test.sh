@@ -56,6 +56,8 @@ parents=$($PSQL -c "select bool_and(v.parent_version_id is not distinct from p.i
 s=$($PSQL -c "begin; $(as $TIM) select (public.save_recipe('pancakes', 3, '{\"title\":\"Pancakes\",\"category\":\"Breakfast\",\"ingredient_groups\":[],\"instructions\":[]}'))->>'revision'; commit;" | grep -v "{" | tail -1)
 [ "$s" = "4" ] || fail "R4 save after forward: $s"
 echo "ok R4 running the migrations again continues the kept history (1, 2, then 3 for the rolled-back change) and saving works"
+history=$($PSQL -c "select json_build_object('recipes', (select json_agg(r) from public.recipes r), 'versions', (select json_agg(v) from public.recipe_versions v))" | node "$here/history-check.mjs") || fail "R4b: the backup's history check rejected real history"
+echo "ok R4b the recovery backup's history check accepts the real database's history after rollback and forward ($history)"
 
 # When it is no longer clear which account is the agent, nobody is marked: the agent must be set by hand.
 STOP_BEFORE=20261221090000 "$here/reset.sh" "${1:-}"

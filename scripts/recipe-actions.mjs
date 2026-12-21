@@ -34,6 +34,27 @@ export async function signInAgent(email, password) {
     throw new Error('This is not the agent\'s own login, or that could not be checked. Use the agent\'s own login.');
 }
 
+// Checks the agent's login without changing anything, and works on both sides of the history migration.
+//   before it: the login works, the account is an editor, and it is not an owner (it cannot delete).
+//              The agent mark does not exist yet, so { stage: 'before-history' } means "check again after M1".
+//   after it:  the account is marked as the agent and is not an owner ({ stage: 'with-history' }).
+// A wrong email or password, an account that is not an editor, or an owner's login all throw.
+export async function checkAgentLogin(email, password) {
+    await signIn(email, password);
+    try {
+        const [editor] = await readRows('editors?select=*');
+        if (!editor) throw new Error('That login works, but the account is not an editor of the cookbook.');
+        if ('is_agent' in editor) {
+            if (editor.is_agent === true && editor.is_owner !== true && editor.can_delete !== true) return { stage: 'with-history' };
+            throw new Error('That login works, but the account is not marked as the agent, or it is an owner.');
+        }
+        if (editor.can_delete === false) return { stage: 'before-history' };
+        throw new Error('That login works, but it is an owner\'s account (it can delete). The agent must not be an owner.');
+    } finally {
+        await signOut();
+    }
+}
+
 // ---------- Reading ----------
 
 function withRevision(row) {

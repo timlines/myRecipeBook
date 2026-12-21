@@ -85,6 +85,39 @@ try {
     result.newOldDraftKept = JSON.parse(localStorage.getItem(newKey) ?? '{}').notes;
     result.newMessage = problems(form);
 
+    // Codex round 4 MEDIUM-01: an old (pre-revision) draft and a different newer draft both exist.
+    // The newer one opens; typing and saving never touch the old one, which opens next, flagged as out of date.
+    useFake(fakeSupabase({ recipes: [row('pie')] }));
+    forgetBook();
+    let fresh = await loadBook();
+    const legacy = { title: 'pie', category: 'Breads', chef: '', yield: '', groups: [{ name: '', text: '1 cup flour' }],
+        steps: 'Bake.', notes: 'old draft, maybe someone else', sourceUrl: '' };
+    form = recipeForm(fresh, fresh.recipes[0]);
+    document.body.append(form);
+    type(notesOf(form), 'mine'); // this person's newer draft
+    const mineKey = Object.keys(localStorage).find((name) => name !== 'recipes-draft-pie' && name.endsWith('-pie'));
+    form.remove();
+    localStorage.setItem('recipes-draft-pie', JSON.stringify(legacy)); // and a different old one on the same device
+    form = recipeForm(fresh, fresh.recipes[0]); // reopened: both drafts now exist and differ
+    document.body.append(form);
+    result.bothOpened = notesOf(form).value;
+    type(notesOf(form), 'mine, more');
+    result.legacyAfterTyping = JSON.parse(localStorage.getItem('recipes-draft-pie') ?? '{}').notes;
+    buttonIn(form, 'Save recipe').click();
+    await pause();
+    result.savedMine = fake.find('pie').notes;
+    result.legacyAfterSave = JSON.parse(localStorage.getItem('recipes-draft-pie') ?? '{}').notes;
+    result.mineKeyGone = !localStorage.getItem(mineKey);
+    form.remove();
+    // With this person's draft saved, the old draft opens next, flagged as out of date.
+    forgetBook();
+    fresh = await loadBook();
+    form = recipeForm(fresh, fresh.recipes[0]);
+    document.body.append(form);
+    result.legacyOpened = notesOf(form).value;
+    result.legacyFlagged = !form.querySelector('.notice').hidden;
+    form.remove();
+
     await report(result);
 } catch (error) { report({ error: String(error.stack ?? error) }); }
 </script>`;
@@ -109,4 +142,12 @@ test('Draft guards: bundled copy never replaces a draft; drafts from other tabs 
         assert.equal(r.newTyping, 'typed during the save');
         assert.equal(r.newOldDraftKept, 'typed during the save');
         assert.match(r.newMessage, /could not keep those newest changes/);
+        // Codex round 4 MEDIUM-01
+        assert.equal(r.bothOpened, 'mine');
+        assert.equal(r.legacyAfterTyping, 'old draft, maybe someone else');
+        assert.equal(r.savedMine, 'mine, more');
+        assert.equal(r.legacyAfterSave, 'old draft, maybe someone else');
+        assert.equal(r.mineKeyGone, true);
+        assert.equal(r.legacyOpened, 'old draft, maybe someone else');
+        assert.equal(r.legacyFlagged, true);
     });

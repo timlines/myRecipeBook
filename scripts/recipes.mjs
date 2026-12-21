@@ -3,6 +3,8 @@
 //   node scripts/recipes.mjs show <id>          print one recipe
 //   node scripts/recipes.mjs refresh            save the live cookbook to imports/live.json
 //   node scripts/recipes.mjs run <batch.json>   back up, show every change, ask once, then make them
+//   node scripts/recipes.mjs check-login        check the agent's login in .env.agent; changes nothing
+//                                               (works before and after the history migration)
 // Batches are described in docs/agent-access.md. Changes need the agent's login in .env.agent.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, relative, resolve, isAbsolute } from 'node:path';
@@ -11,7 +13,7 @@ import { fileURLToPath } from 'node:url';
 import { parseEnv } from 'node:util';
 import { findRecipes } from '../js/search.js';
 import { signOut } from '../js/supabase.js';
-import { applyPlan, describePlan, planBatch, readCookbook, signInAgent } from './recipe-actions.mjs';
+import { applyPlan, checkAgentLogin, describePlan, planBatch, readCookbook, signInAgent } from './recipe-actions.mjs';
 
 const toJson = (value) => `${JSON.stringify(value, null, 2)}\n`;
 
@@ -46,12 +48,15 @@ export async function main(args, { root, log = console.log, ask = process.stdin.
     const [command, ...rest] = args.filter((argument) => !argument.startsWith('--'));
     const imports = join(root, 'imports');
 
-    async function login() {
+    function agentLogin() {
         const path = join(root, '.env.agent');
         if (!existsSync(path)) throw new Error('The agent login file .env.agent is missing.');
         const { AGENT_EMAIL, AGENT_PASSWORD } = parseEnv(readFileSync(path, 'utf8').replace(/^\uFEFF/, ''));
         if (!AGENT_EMAIL || !AGENT_PASSWORD) throw new Error('.env.agent needs AGENT_EMAIL and AGENT_PASSWORD.');
-        await signInAgent(AGENT_EMAIL, AGENT_PASSWORD);
+        return [AGENT_EMAIL, AGENT_PASSWORD];
+    }
+    async function login() {
+        await signInAgent(...agentLogin());
     }
     function saveLive(book) {
         mkdirSync(imports, { recursive: true });
@@ -93,6 +98,13 @@ export async function main(args, { root, log = console.log, ask = process.stdin.
         log(toJson({ revision: book.revisions[recipe.id], ...recipe }));
         return 0;
     }
+    if (command === 'check-login') {
+        const { stage } = await checkAgentLogin(...agentLogin());
+        log(stage === 'with-history'
+            ? 'The agent login works, and the account is marked as the agent (not an owner).'
+            : 'The agent login works, and the account is an editor that is not an owner. The history migration is not in yet, so check again after M1 to confirm it is marked as the agent.');
+        return 0;
+    }
     if (command === 'refresh') {
         const book = await readCookbook();
         saveLive(book);
@@ -111,7 +123,7 @@ export async function main(args, { root, log = console.log, ask = process.stdin.
             await signOut();
         }
     }
-    log('Use: list [words] | show <id> | refresh | run <batch.json>');
+    log('Use: list [words] | show <id> | refresh | run <batch.json> | check-login');
     return 1;
 
     async function runBatch(batch, batchPath, photos) {

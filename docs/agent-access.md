@@ -8,6 +8,7 @@ Supabase is the only live copy. Nothing here writes to `data/recipes.json`.
 node scripts/recipes.mjs list [words]       # list recipes, or find some
 node scripts/recipes.mjs show <id>          # print one recipe
 node scripts/recipes.mjs refresh            # save the live cookbook to imports/live.json
+node scripts/recipes.mjs check-login        # check the agent login in .env.agent (before or after the history migration); changes nothing
 node scripts/recipes.mjs run <batch.json>   # back up, show every change, ask once, then make them
 ```
 

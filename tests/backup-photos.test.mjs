@@ -11,7 +11,7 @@ import { join } from 'node:path';
 const stored = new Map();
 globalThis.localStorage = { getItem: (key) => stored.get(key) ?? null, setItem: (key, value) => stored.set(key, value), removeItem: (key) => stored.delete(key) };
 const { fakeSupabase } = await import('./fake-supabase.mjs');
-const { backupPhotos, readAll, verifyBackup } = await import('../scripts/backup-photos.mjs');
+const { backupPhotos, checkHistory, readAll, verifyBackup } = await import('../scripts/backup-photos.mjs');
 const { signInAgent } = await import('../scripts/recipe-actions.mjs');
 
 const row = (id, photo) => ({ id, title: id, chef: '', category: 'Breads', yield: '', photo, source_url: '', notes: '', ingredient_groups: [], instructions: [] });
@@ -71,7 +71,7 @@ test('The recovery backup keeps archived recipes and the full history: ancestry,
     const first = fake.recipe_versions.find((v) => v.recipe_id === 'pie');
     fake.recipe_versions.push({ id: 99, recipe_id: 'pie', revision: 2, parent_version_id: first.id, actor: 'kaylee', via: 'web',
         origin: 'edit', note: 'less sugar', content: { ...first.content, photo: 'upload-pie.jpg' } });
-    fake.find('pie').current_version_id = 99;
+    Object.assign(fake.find('pie'), { current_version_id: 99, revision: 2 });
     globalThis.fetch = fake.fetch;
     const manifest = await backupPhotos(folder, { mode: 'with-history', signIn });
     assert.equal(manifest.archivedRecipes, 1);
@@ -126,4 +126,57 @@ test('More history than one page: every version and photo is included', async ()
     assert.equal(manifest.versionsRead, 2501);
     assert.equal(manifest.copied, 2500);
     assert.deepEqual(verifyBackup(folder), []);
+});
+
+// Codex round 4 MEDIUM-02: the history must agree with the recipes, not just have every id present.
+const v = (id, recipe_id, revision, parent_version_id = null) => ({ id, recipe_id, revision, parent_version_id, content: {} });
+const r = (id, revision, current_version_id) => ({ id, revision, current_version_id });
+
+test('History checks: Codex\'s dataset (current at 1 while version 2 exists) and every other mismatch are caught', () => {
+    assert.deepEqual(checkHistory([r('pie', 2, 2)], [v(1, 'pie', 1), v(2, 'pie', 2, 1)]), []);
+    assert.match(checkHistory([r('pie', 1, 1)], [v(1, 'pie', 1), v(2, 'pie', 2, 1)]).join(), /newer version \(2\)/);
+    assert.match(checkHistory([r('pie', 2, 1)], [v(1, 'pie', 1), v(2, 'pie', 2, 1)]).join(), /at revision 2 but its current version is 1/);
+    assert.match(checkHistory([r('pie', 1, 9), r('cake', 1, 9)], [v(9, 'cake', 1)]).join(), /pie: its current version belongs to cake/);
+    assert.match(checkHistory([r('pie', 2, 2), r('cake', 1, 1)], [v(1, 'cake', 1), v(2, 'pie', 2, 1)]).join(), /its parent belongs to cake/);
+    assert.match(checkHistory([r('pie', 3, 3)], [v(1, 'pie', 1), v(2, 'pie', 2, 1), v(3, 'pie', 3, 1)]).join(), /parent is revision 1, not 2/);
+    assert.match(checkHistory([r('pie', 2, 2)], [v(1, 'pie', 1), v(2, 'pie', 2)]).join(), /revision 2 has no parent/);
+    assert.match(checkHistory([r('pie', 1, 1)], [v(1, 'pie', 1), v(2, 'pie', 1)]).join(), /two versions have revision 1/);
+    assert.match(checkHistory([r('pie', 1, 1)], [v(1, 'pie', 1), v(2, 'gone', 1)]).join(), /recipe gone is not in the backup/);
+});
+
+test('A save during the backup: it reads again and saves a matching set; if edits never stop, it fails clearly', async () => {
+    const fake = fakeSupabase({ recipes: [row('pie', '')] });
+    globalThis.fetch = fake.fetch;
+    const realFetch = fake.fetch;
+    let edits = 1;
+    // Someone saves pie right after the backup reads the history, the first time only.
+    globalThis.fetch = async (address, options) => {
+        const response = await realFetch(address, options);
+        if (String(address).includes('/recipe_versions') && String(address).includes('offset=0') && edits > 0) {
+            edits -= 1;
+            const row = fake.find('pie');
+            const version = { id: 50, recipe_id: 'pie', revision: row.revision + 1, parent_version_id: row.current_version_id, content: {} };
+            fake.recipe_versions.push(version);
+            Object.assign(row, { revision: version.revision, current_version_id: 50 });
+        }
+        return response;
+    };
+    const manifest = await backupPhotos(folder, { mode: 'with-history', signIn });
+    assert.equal(manifest.versionsRead, 2);
+    assert.equal(json('recipes.json')[0].revision, 2);
+    assert.deepEqual(verifyBackup(folder), []);
+
+    edits = Infinity; // it keeps changing
+    let next = 100;
+    globalThis.fetch = async (address, options) => {
+        const response = await realFetch(address, options);
+        if (String(address).includes('/recipe_versions') && String(address).includes('offset=0')) {
+            const row = fake.find('pie');
+            const version = { id: next++, recipe_id: 'pie', revision: row.revision + 1, parent_version_id: row.current_version_id, content: {} };
+            fake.recipe_versions.push(version);
+            Object.assign(row, { revision: version.revision, current_version_id: version.id });
+        }
+        return response;
+    };
+    await assert.rejects(backupPhotos(mkdtempSync(join(tmpdir(), 'backup-')), { mode: 'with-history', signIn }), /kept changing during the backup/);
 });

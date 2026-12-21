@@ -73,7 +73,6 @@ assert.equal(r.status, 403);
 r = await call('/recipe_versions?select=id&limit=1');
 assert.ok(r.status === 401 || (r.status === 200 && r.body.length === 0) || r.status === 403);
 ok(5, 'over HTTP, direct inserts, edits and deletes are refused; visitors cannot read history');
-console.log('# rest: all passed');
 
 // Codex round 3 HIGH-01: visitors are refused the history outright (not handed an empty list), and an
 // editor can read every version's attribution, ancestry and photo, which is what the recovery backup saves.
@@ -87,4 +86,5 @@ assert.equal(r.body[1].parent_version_id, r.body[0].id);
 assert.equal(r.body[1].actor, '00000000-0000-0000-0000-00000000000a');
 r = await call('/recipes?select=id,current_version_id,archived_at&id=eq.rest-pie', { auth: EDITOR });
 assert.ok(r.body[0].current_version_id && r.body[0].archived_at);
-ok(40, 'over HTTP, visitors are refused the history; editors read every version with its parent, author and content');
+ok(18, 'over HTTP, visitors are refused the history; editors read every version with its parent, author and content');
+console.log('# rest: all passed');

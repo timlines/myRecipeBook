@@ -226,7 +226,7 @@ begin
 end $$;
 create trigger sneaky after update on public.categories for each row execute function pg_temp.sneaky();
 select pg_temp.expect_error($$update public.categories set position = position where name = 'Breakfast'$$, 'cascade_guard');
-select pg_temp.ok(7, 'a change arriving through another trigger may only change the category');
+select pg_temp.ok(24, 'a change arriving through another trigger may only change the category');
 rollback;
 
 -- ---------- 8. History cannot be changed or deleted, by anyone ----------
