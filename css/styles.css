@@ -1109,7 +1109,7 @@ mark.found.current {
 }
 
 .batch-other {
-    width: 3.9rem;
+    width: 4.6rem; /* room for the whole word "other" in every font */
     text-align: center;
 }
 
