@@ -26,6 +26,9 @@ export function fakeSupabase({ recipes = [], categories = ['Breads', 'Desserts']
         recipe_versions: [], historyBroken: false, suggestions: [], me,
         suggestedPhotos: new Map(), // the private bucket: name -> { body, owner }
         failCopy: false, // the next publish (copy) fails once
+        // Photo removal: removals (newest first, each with its photo_removal_items), removed names,
+        // and names Storage will skip once, as a partial failure would.
+        photo_removals: [], removed_photos: [], skipRemove: new Set(), meIsAgent: false,
         offlineAfter: Infinity, beforeWrite: null, loseAnswer: false, notEditor: false,
         categories: categories.map((name, index) => ({ name, position: index + 1 })),
         // Someone else saves in the app, at any moment.
@@ -156,6 +159,76 @@ export function fakeSupabase({ recipes = [], categories = ['Breads', 'Desserts']
             return reply({ added, skipped });
         },
     };
+    // ---------- Photo removal, as the database does it (the rules themselves are tested in tests/db) ----------
+    const allPhotos = () => [...[...fake.photos.keys()].map((name) => ({ bucket_id: 'recipe-photos', name, size: 1000 })),
+        ...[...fake.suggestedPhotos.keys()].map((name) => ({ bucket_id: 'suggested-photos', name, size: 2000 }))];
+    const usesOf = ({ bucket_id: bucket, name }) => {
+        const recipes = bucket === 'recipe-photos' ? fake.recipes.filter((row) => row.photo === name).map((row) => ({ id: row.id, title: row.title, archived: Boolean(row.archived_at) })) : [];
+        const versions = bucket === 'recipe-photos' ? fake.recipe_versions.filter((v) => v.content.photo === name).map((v) => ({ recipe_id: v.recipe_id, revision: v.revision })) : [];
+        const suggestions = fake.suggestions.filter((item) => (bucket === 'suggested-photos' ? item.photo === name : item.publish_name === name))
+            .map((item) => ({ id: item.id, recipe_id: item.recipe_id, status: item.status }));
+        return { recipes, versions, suggestions, blocking: recipes.length > 0 || versions.length > 0 || suggestions.some((item) => item.status === 'open') };
+    };
+    const waitingIn = (photo) => fake.photo_removals.find((removal) => ['prepared', 'approved'].includes(removal.status)
+        && removal.photo_removal_items.some((item) => item.name === photo.name && item.status === 'waiting'));
+    const owners = () => (fake.me.owner ? null : refuse(403, 'not_owner'));
+    const report = (removal) => {
+        const named = (status) => removal.photo_removal_items.filter((item) => status.includes(item.status));
+        return { id: removal.id, status: removal.status, removed: named(['removed']).map((item) => item.name),
+            waiting: named(['waiting']).map((item) => item.name), not_removed: named(['not removed', 'cancelled']).map((item) => ({ name: item.name, why: item.note })) };
+    };
+    Object.assign(functions, {
+        photo_inventory: () => owners() ?? reply(allPhotos().map((photo) => {
+            const uses = usesOf(photo);
+            const labels = uses.blocking ? ['in use'] : photo.bucket_id === 'recipe-photos' ? [uses.suggestions.length ? 'stray copy' : 'unused']
+                : uses.suggestions.length ? [uses.suggestions[0].status] : ['abandoned upload'];
+            return { ...photo, uses, labels, waiting_removal: waitingIn(photo)?.id ?? null };
+        })),
+        prepare_photo_removal: ({ photos, kind, reason }) => {
+            const refused = owners(); if (refused) return refused;
+            if ((reason ?? '').trim().length < (kind === 'privacy' ? 10 : 3)) return refuse(422, 'removal_reason');
+            const items = photos.map((photo) => ({ ...photo, uses: usesOf(photo), status: 'waiting', note: null }));
+            const inUse = items.filter((item) => item.uses.blocking).map((item) => item.name);
+            if (kind === 'cleanup' && inUse.length) return reply({ code: 'PT409', message: `Still in use, so cleanup cannot remove: ${inUse.join(', ')}.`, hint: 'photo_in_use' }, 409);
+            const removal = { id: fake.photo_removals.length + 1, kind, reason: reason.trim(), status: 'prepared', prepared_by_name: fake.me.name,
+                prepared_at: stamp(), photo_removal_items: items };
+            fake.photo_removals.unshift(removal);
+            return reply({ id: removal.id, kind, reason: removal.reason, count: items.length, photos: items.map(({ bucket_id, name, uses }) => ({ bucket_id, name, uses })) });
+        },
+        approve_photo_removal: ({ removal_id: id, photo_count: count }) => {
+            if (!fake.me.owner || fake.meIsAgent) return refuse(403, 'owner_must_approve');
+            const removal = fake.photo_removals.find((item) => item.id === id);
+            if (removal.status !== 'prepared') return refuse(409, 'removal_not_prepared');
+            if (count !== removal.photo_removal_items.length) return refuse(409, 'removal_changed');
+            Object.assign(removal, { status: 'approved', approved_by_name: fake.me.name, approved_at: stamp() });
+            return reply({ id, status: 'approved', photos: removal.photo_removal_items.map(({ bucket_id, name }) => ({ bucket_id, name })) });
+        },
+        cancel_photo_removal: ({ removal_id: id }) => {
+            const removal = fake.photo_removals.find((item) => item.id === id);
+            Object.assign(removal, { status: 'cancelled', cancelled_by_name: fake.me.name });
+            removal.photo_removal_items.forEach((item) => { if (item.status === 'waiting') item.status = 'cancelled'; });
+            return reply(null);
+        },
+        finish_photo_removal: ({ removal_id: id }) => reply(report(fake.photo_removals.find((item) => item.id === id))),
+    });
+    // Storage's remove: only files in an approved removal go, each one checked; anything else is skipped quietly.
+    fake.removeFiles = (bucket, names) => {
+        const removed = [];
+        for (const name of names) {
+            if (fake.skipRemove.delete(name)) continue;
+            const removal = fake.photo_removals.find((item) => item.status === 'approved'
+                && item.photo_removal_items.some((file) => file.name === name && file.bucket_id === bucket && file.status === 'waiting'));
+            if (!removal || !fake.me.owner) continue;
+            if (removal.kind === 'cleanup' && usesOf({ bucket_id: bucket, name }).blocking) continue;
+            (bucket === 'recipe-photos' ? fake.photos : fake.suggestedPhotos).delete(name);
+            Object.assign(removal.photo_removal_items.find((file) => file.name === name), { status: 'removed' });
+            fake.removed_photos.push({ bucket_id: bucket, name });
+            if (!removal.photo_removal_items.some((file) => file.status === 'waiting')) removal.status = 'finished';
+            removed.push({ name });
+        }
+        return removed;
+    };
+
     function setArchived(id, expected, archived) {
         const row = fake.find(id);
         if (!row) return refuse(404, 'recipe_missing');
@@ -200,6 +273,10 @@ export function fakeSupabase({ recipes = [], categories = ['Breads', 'Desserts']
             return answer(run ? run(JSON.parse(body)) : reply({ message: 'no such function' }, 404));
         }
         // The private bucket: upload into your own folder; read if you uploaded it or decide on its suggestion.
+        if (method === 'DELETE' && /^\/storage\/v1\/object\/(recipe-photos|suggested-photos)$/.test(pathname)) {
+            if (!signedIn) return reply({ message: 'not allowed' }, 401);
+            return reply(fake.removeFiles(pathname.split('/').pop(), JSON.parse(body).prefixes));
+        }
         if (pathname.includes('/suggested-photos/')) {
             const name = decodeURIComponent(pathname.split('/suggested-photos/')[1]);
             if (method === 'POST') {
@@ -250,6 +327,7 @@ export function fakeSupabase({ recipes = [], categories = ['Breads', 'Desserts']
             if (value === 'is.null') return row[key] === null || row[key] === undefined;
             return !value.startsWith('eq.') || String(row[key]) === value.slice(3);
         });
+        if (table === 'photo_removals' && (!signedIn || !fake.me.owner)) return reply([]);
         const found = fake[table].filter((row) => visible(row) && matches(row));
         if (method === 'GET') return reply(found.slice(offset, offset + limit));
         // Recipes cannot be added, changed or deleted directly: only through the functions above.

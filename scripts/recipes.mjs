@@ -3,6 +3,10 @@
 //   node scripts/recipes.mjs show <id>          print one recipe
 //   node scripts/recipes.mjs refresh            save the live cookbook to imports/live.json
 //   node scripts/recipes.mjs run <batch.json>   back up, show every change, ask once, then make them
+//   node scripts/recipes.mjs photos             every photo, what uses it, and which are not needed (owner's agent)
+//   node scripts/recipes.mjs prepare-removal <removal.json>
+//                                               prepare a photo removal for an owner to approve in the app;
+//                                               the agent can never approve or carry one out itself
 //   node scripts/recipes.mjs check-login        check the agent's login in .env.agent; changes nothing
 //                                               (works before and after the history migration)
 // Batches are described in docs/agent-access.md. Changes need the agent's login in .env.agent.
@@ -12,7 +16,9 @@ import { createInterface } from 'node:readline/promises';
 import { fileURLToPath } from 'node:url';
 import { parseEnv } from 'node:util';
 import { findRecipes } from '../js/search.js';
-import { signOut } from '../js/supabase.js';
+import { callFunction, signOut } from '../js/supabase.js';
+import { usedBy } from '../js/photos-words.js';
+import { createHash } from 'node:crypto';
 import { applyPlan, checkAgentLogin, describePlan, planBatch, readCookbook, signInAgent, suggestionChanges } from './recipe-actions.mjs';
 
 const toJson = (value) => `${JSON.stringify(value, null, 2)}\n`;
@@ -115,6 +121,41 @@ export async function main(args, { root, log = console.log, ask = process.stdin.
             await signOut();
         }
     }
+    if (command === 'photos') {
+        await login();
+        try {
+            const photos = await callFunction('photo_inventory', {});
+            for (const photo of photos) {
+                log(`${photo.bucket_id}/${photo.name} | ${photo.labels.join(', ')} | ${usedBy(photo.uses)}${photo.waiting_removal ? ` | in removal #${photo.waiting_removal}` : ''}`);
+            }
+            log(`${photos.length} photo(s), ${photos.filter((photo) => !photo.labels.includes('in use')).length} not needed`);
+            return 0;
+        } finally {
+            await signOut();
+        }
+    }
+    // { "kind": "cleanup" | "privacy", "reason": "...", "photos": [{ "bucket_id": "recipe-photos", "name": "upload-....jpg" }] }
+    if (command === 'prepare-removal' && rest[0]) {
+        const removal = readJson(resolve(rest[0]));
+        const { kind = 'cleanup', reason = '', photos = [], ...extra } = removal;
+        if (Object.keys(extra).length || !Array.isArray(photos)) throw new Error('A removal file has "kind", "reason" and "photos" only.');
+        await login();
+        try {
+            const current = new Map((await callFunction('photo_inventory', {})).map((photo) => [`${photo.bucket_id}/${photo.name}`, photo]));
+            const lines = photos.map(({ bucket_id: bucket, name }) => {
+                const photo = current.get(`${bucket}/${name}`);
+                return `  ${bucket}/${name} | ${photo ? `${photo.labels.join(', ')} | ${usedBy(photo.uses)}` : 'NOT FOUND'}`;
+            });
+            log(`PHOTO REMOVAL TO PREPARE (${kind}): ${reason}\n${lines.join('\n')}\nNothing is removed now: an owner reviews and approves it on the Photos page.`);
+            const code = createHash('sha256').update(JSON.stringify([kind, reason, photos])).digest('hex').slice(0, 8);
+            if (!(await approved(code, `Prepare this removal of ${photos.length} photo(s)?`))) return 1;
+            const prepared = await callFunction('prepare_photo_removal', { photos, kind, reason });
+            log(`Prepared removal #${prepared.id}. It waits on the Photos page for Kaylee or Tim to approve.`);
+            return 0;
+        } finally {
+            await signOut();
+        }
+    }
     if (command === 'check-login') {
         const { stage } = await checkAgentLogin(...agentLogin());
         log(stage === 'with-history'
@@ -140,7 +181,7 @@ export async function main(args, { root, log = console.log, ask = process.stdin.
             await signOut();
         }
     }
-    log('Use: list [words] | show <id> | suggestions | refresh | run <batch.json> | check-login');
+    log('Use: list [words] | show <id> | suggestions | photos | prepare-removal <removal.json> | refresh | run <batch.json> | check-login');
     return 1;
 
     async function runBatch(batch, batchPath, photos) {

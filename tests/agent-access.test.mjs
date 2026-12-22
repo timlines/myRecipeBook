@@ -392,3 +392,27 @@ test('The agent suggests a photo (kept private) and accepts a photo suggestion i
     assert.ok(fake.photos.has(s.publish_name));
     assert.equal(s.status, 'accepted');
 });
+
+test('The agent lists photos and prepares a removal, but can never approve or carry one out', async () => {
+    fake.me = { person: 'kaylee', owner: true, name: 'Kaylee (agent)' };
+    fake.meIsAgent = true;
+    fake.photos.set('upload-stray.jpg', 'x');
+    output = '';
+    assert.equal(await run(['photos']), 0);
+    assert.match(output, /recipe-photos\/upload-stray\.jpg \| unused \| Not used anywhere/);
+    const path = join(root, 'removal.json');
+    writeFileSync(path, JSON.stringify({ kind: 'cleanup', reason: 'a stray test photo', photos: [{ bucket_id: 'recipe-photos', name: 'upload-stray.jpg' }] }));
+    output = '';
+    assert.equal(await run(['prepare-removal', path]), 0);
+    assert.match(output, /PHOTO REMOVAL TO PREPARE \(cleanup\): a stray test photo[\s\S]*Nothing is removed now/);
+    assert.match(output, /Prepared removal #\d+/);
+    const [removal] = fake.photo_removals;
+    assert.equal(removal.status, 'prepared');
+    assert.ok(fake.photos.has('upload-stray.jpg'), 'nothing removed');
+    // Even asking the database directly, the agent cannot approve it.
+    const answer = await fake.fetch('https://example.supabase.co/rest/v1/rpc/approve_photo_removal', {
+        method: 'POST', headers: { Authorization: 'Bearer token' }, body: JSON.stringify({ removal_id: removal.id, photo_count: 1 }) });
+    assert.equal((await answer.json()).hint, 'owner_must_approve');
+    assert.equal(removal.status, 'prepared');
+    fake.meIsAgent = false;
+});

@@ -143,7 +143,7 @@ export function openDrawer(book) {
         if (waiting) suggestions.append(element('span', String(waiting), 'badge'));
         suggestions.setAttribute('aria-label', waiting ? `Suggestions, ${waiting} waiting for you` : 'Suggestions');
         browse.append(element('h2', 'More', 'drawer-label'), suggestions, link('Archive', '#/archive', 'menu-row'));
-        if (isOwner(book)) browse.append(link('Manage', '#/manage', 'menu-row'));
+        if (isOwner(book)) browse.append(link('Manage', '#/manage', 'menu-row'), link('Photos', '#/photos', 'menu-row'));
     } else if (book.live && !isSignedIn()) {
         browse.append(link('Sign in to edit', '#/login', 'menu-row'));
     }

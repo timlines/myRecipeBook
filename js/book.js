@@ -1,8 +1,9 @@
 // The cookbook's data: loads it, saves changes, and falls back to the copy bundled with the site.
 // Recipes change only through the database's own functions (create_recipe, save_recipe, archive_recipe,
 // restore_recipe, import_recipes). Each change names the revision it expects, so nobody's edit is ever
-// silently replaced. Recipes are never deleted, only archived, and photos are never deleted.
-import { callFunction, isSignedIn, photoUrl, publishSuggestedPhoto, readRows, uploadPhoto, uploadSuggestedPhoto, userId, writeRows } from './supabase.js';
+// silently replaced. Recipes are never deleted, only archived. Photos are removed only in a removal an owner
+// approved (docs/photo-removal.md); recipes and history keep the name, and show "Photo removed".
+import { callFunction, isSignedIn, photoUrl, publishSuggestedPhoto, readRows, removePhotos, uploadPhoto, uploadSuggestedPhoto, userId, writeRows } from './supabase.js';
 
 const BUNDLED_PATH = 'data/recipes.json';
 const UPLOADED = 'upload-'; // photos added in the app; all others ship with the site in images/
@@ -42,11 +43,13 @@ export function toRow({ id, title, chef, category, yield: amount, photo, sourceU
 async function fetchBook() {
     try {
         const signedIn = isSignedIn();
-        const [categories, rows, rights, suggestions] = await Promise.all([
+        const [categories, rows, rights, suggestions, removed] = await Promise.all([
             readRows('categories?select=name&order=position,name'),
             readRows(`recipes?select=${COLUMNS}${signedIn ? ',steward_id' : ''}&order=title`),
             signedIn ? callFunction('my_rights', {}) : null,
             signedIn ? readRows('suggestions?select=*&order=created_at.desc') : [],
+            // Before the photo-removal migration this list does not exist; the book works without it.
+            readRows('removed_photos?select=bucket_id,name').catch(() => []),
         ]);
         const live = rows.filter((row) => !row.archived_at);
         return {
@@ -58,6 +61,7 @@ async function fetchBook() {
             takenIds: new Set(rows.map((row) => row.id)),
             rights: rights ?? { editor: false },
             suggestions,
+            removedPhotos: new Set(removed.map((row) => row.name)),
         };
     } catch (error) {
         console.warn('Using the bundled cookbook:', error.message);
@@ -65,7 +69,7 @@ async function fetchBook() {
         if (!response.ok) throw new Error(`Could not load the cookbook (HTTP ${response.status}).`);
         const bundled = await response.json(); // { builtAt, categories, recipes }
         return { live: false, archived: [], revisions: new Map(), takenIds: new Set(bundled.recipes.map((r) => r.id)),
-            rights: { editor: false }, suggestions: [], ...bundled };
+            rights: { editor: false }, suggestions: [], removedPhotos: new Set(), ...bundled };
     }
 }
 
@@ -129,6 +133,14 @@ function explain(error) {
         suggestion_photo_used: 'That photo is already part of another suggestion.',
         photo_not_published: 'The photo could not be published yet. Nothing was changed. Try accepting again.',
         no_photo: 'This suggestion has no photo.',
+        // Photo removal: the database's own message names the photos, so it is kept.
+        photo_in_use: error.message,
+        photo_being_removed: error.message,
+        owner_must_approve: 'Only Kaylee or Tim, signed in, can approve removing photos.',
+        removal_changed: `${error.message} Nothing was removed.`,
+        removal_reason: 'Say why these photos are being removed. A privacy removal needs a full sentence.',
+        removal_not_prepared: 'This removal was already approved, finished or cancelled.',
+        removal_not_open: 'This removal is already finished or cancelled.',
     }[error.hint];
     if (error.uncertain) {
         return Object.assign(new Error('We could not confirm whether that was saved. Check the recipe before trying again.'),
@@ -206,6 +218,40 @@ export async function acceptSuggestion(suggestion, revision, { note, overNewerCh
             await publishSuggestedPhoto(from, to);
         }
         return await run('accept_suggestion', { suggestion_id: suggestion.id, expected_revision: revision, note, over_newer_changes: overNewerChanges });
+    } finally {
+        forgetBook();
+    }
+}
+
+// ---------- Removing photos (owners) ----------
+
+export const isRemovedPhoto = (book, name) => Boolean(name && book?.removedPhotos?.has(name));
+
+// Every photo in storage, with what uses it and labels such as "unused" (owners, and an agent acting for one).
+export const photoInventory = () => callFunction('photo_inventory', {});
+
+// The latest removals, newest first, with their files: who prepared and approved them, when and why.
+export const readRemovals = () => readRows('photo_removals?select=*,photo_removal_items(bucket_id,name,status,note,uses)&order=id.desc&limit=30');
+
+// photos: [{ bucket_id, name }]. kind: 'cleanup' (refuses photos in use) or 'privacy' (needs a real reason).
+export const prepareRemoval = (photos, kind, reason) => run('prepare_photo_removal', { photos, kind, reason });
+export const cancelRemoval = (id) => run('cancel_photo_removal', { removal_id: id });
+
+// One approval, then the removal itself, then a report. Safe to repeat: an approved removal that was
+// interrupted carries on (pass approved: true), and files already gone are reported as removed.
+// Returns { removed: [names], waiting: [names], not_removed: [{ name, why }], status }.
+export async function carryOutRemoval(removal, { approved = false } = {}) {
+    try {
+        const files = approved ? removal.photos : (await run('approve_photo_removal', { removal_id: removal.id, photo_count: removal.photos.length })).photos;
+        const byBucket = new Map();
+        for (const file of files) byBucket.set(file.bucket_id, [...(byBucket.get(file.bucket_id) ?? []), file]);
+        const problems = [];
+        for (const [bucket, list] of byBucket) {
+            try { await removePhotos(bucket, list.map((file) => file.name)); } catch (error) { problems.push(error.message); }
+        }
+        const report = await run('finish_photo_removal', { removal_id: removal.id });
+        if (problems.length) report.problem = problems.join(' ');
+        return report;
     } finally {
         forgetBook();
     }

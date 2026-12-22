@@ -4,14 +4,14 @@
 // it fails visibly when anything is missing; and a backup can be checked later.
 import { beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 const stored = new Map();
 globalThis.localStorage = { getItem: (key) => stored.get(key) ?? null, setItem: (key, value) => stored.set(key, value), removeItem: (key) => stored.delete(key) };
 const { fakeSupabase } = await import('./fake-supabase.mjs');
-const { backupPhotos, checkHistory, readAll, verifyBackup } = await import('../scripts/backup-photos.mjs');
+const { backupPhotos, checkHistory, readAll, scrubBackups, verifyBackup } = await import('../scripts/backup-photos.mjs');
 const { signInAgent } = await import('../scripts/recipe-actions.mjs');
 
 const row = (id, photo) => ({ id, title: id, chef: '', category: 'Breads', yield: '', photo, source_url: '', notes: '', ingredient_groups: [], instructions: [] });
@@ -207,4 +207,30 @@ test('A cookbook without family editing yet is backed up as before', async () =>
     const manifest = await backupPhotos(folder, { mode: 'with-history', signIn });
     assert.deepEqual(manifest.data.map(({ name }) => name), ['recipes.json', 'versions.json']);
     assert.deepEqual(verifyBackup(folder), []);
+});
+
+test('Removed photos: a new backup leaves them out even if a recipe still names them; a privacy scrub takes them out of older backups', async () => {
+    const fake = fakeSupabase({ recipes: [row('pie', 'upload-kids.jpg'), row('cake', 'upload-cake.jpg')] });
+    fake.photos.set('upload-kids.jpg', 'K');
+    fake.photos.set('upload-cake.jpg', 'C');
+    globalThis.fetch = fake.fetch;
+    // An older backup has both photos.
+    const root = mkdtempSync(join(tmpdir(), 'backups-'));
+    const older = join(root, 'older');
+    await backupPhotos(older, { mode: 'with-history', signIn });
+    assert.deepEqual(verifyBackup(older), []);
+    // The kids photo is removed for privacy (a cache may still serve it: the backup must not copy it back).
+    fake.removed_photos.push({ bucket_id: 'recipe-photos', name: 'upload-kids.jpg' });
+    const manifest = await backupPhotos(folder, { mode: 'with-history', signIn });
+    assert.deepEqual(manifest.files.map(({ name }) => name), ['upload-cake.jpg']);
+    assert.deepEqual(manifest.removedPhotos, ['recipe-photos/upload-kids.jpg']);
+    assert.deepEqual(verifyBackup(folder), []);
+    // Scrubbing the older backup: the file goes, the manifest says so, and it still verifies. Twice is safe.
+    const done = scrubBackups(root, [{ bucket_id: 'recipe-photos', name: 'upload-kids.jpg', removal_id: 7 }], { now: 'then' });
+    assert.deepEqual(done, [{ backup: 'older', name: 'upload-kids.jpg' }]);
+    assert.equal(existsSync(join(older, 'upload-kids.jpg')), false);
+    assert.equal(readFileSync(join(older, 'upload-cake.jpg'), 'utf8'), 'C');
+    assert.deepEqual(JSON.parse(readFileSync(join(older, 'manifest.json'), 'utf8')).scrubbed, [{ name: 'upload-kids.jpg', removal: 7, at: 'then' }]);
+    assert.deepEqual(verifyBackup(older), []);
+    assert.deepEqual(scrubBackups(root, [{ bucket_id: 'recipe-photos', name: 'upload-kids.jpg', removal_id: 7 }]), []);
 });

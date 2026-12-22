@@ -155,6 +155,7 @@ const objectPath = (name) => name.split('/').map(encodeURIComponent).join('/');
 export async function uploadSuggestedPhoto(name, blob) {
     await request(`/storage/v1/object/${SUGGESTED_BUCKET}/${objectPath(name)}`, {
         method: 'POST', body: blob, type: 'image/jpeg', token: await accessToken(), timeout: 60000,
+        headers: { 'cache-control': 'max-age=3600' }, // a removed photo stays in caches at most an hour
     });
 }
 
@@ -188,8 +189,17 @@ export async function publishSuggestedPhoto(from, to) {
 export async function uploadPhoto(name, blob) {
     await request(`/storage/v1/object/${PHOTO_BUCKET}/${encodeURIComponent(name)}`, {
         method: 'POST', body: blob, type: 'image/jpeg', token: await accessToken(), timeout: 60000,
-        headers: { 'cache-control': 'max-age=31536000' },
+        // One hour, not a year: on the free plan a removed photo can be served from caches until this runs out.
+        headers: { 'cache-control': 'max-age=3600' },
     });
 }
 
-// There is no way to delete a photo from here, on purpose: every photo a recipe ever used is kept.
+// Removes photos for good. Storage removes only files in a removal an owner approved; the database checks
+// each one again (docs/photo-removal.md). Returns the names actually removed: anything else was skipped.
+export async function removePhotos(bucket, names) {
+    if (![PHOTO_BUCKET, SUGGESTED_BUCKET].includes(bucket)) throw new Error(`Unknown photo bucket ${bucket}`);
+    const removed = await request(`/storage/v1/object/${bucket}`, {
+        method: 'DELETE', body: { prefixes: names }, token: await accessToken(), timeout: 60000,
+    });
+    return (removed ?? []).map((object) => object.name);
+}

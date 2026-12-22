@@ -4,15 +4,22 @@
 //   node scripts/backup-photos.mjs --before-history   before the history migration (no login; nothing to read yet)
 //   node scripts/backup-photos.mjs --with-history     after it (agent login from .env.agent, required)
 //   node scripts/backup-photos.mjs --verify <folder>  check a backup against its manifest
+//   node scripts/backup-photos.mjs --scrub-privacy    remove photos taken out in a privacy removal from every
+//                                                     backup in imports/backups (agent login; asks Tim first)
+//
+// Photos an owner removed (docs/photo-removal.md) are never copied into a new backup, even if a recipe still
+// names them or a cache still serves them; the manifest lists them as removed. Ordinary cleanup leaves older
+// backups alone. A privacy removal also takes the photo out of every older backup (--scrub-privacy), which
+// notes it in that backup's manifest, so the backup still verifies.
 //
 // The mode is always chosen by the person running it, never guessed:
 //   before-history checks that the history really is not there yet, and refuses if it is.
 //   with-history signs in FIRST, then reads the history. If it cannot, the backup FAILS. It never falls back.
 // Everything is read page by page until the server has nothing more, whatever page size the server allows.
 // Photos that ship with the site (images/) are already kept by git and are not copied.
-// It never changes or deletes anything. It exits with an error if anything is missing or does not add up.
+// A backup never changes or deletes anything in the cookbook. It exits with an error if anything is missing or does not add up.
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { callFunction, photoUrl, readRows, readSuggestedPhoto, signOut } from '../js/supabase.js';
@@ -137,9 +144,14 @@ export async function backupPhotos(folder, { mode, signIn } = {}) {
         const family = withHistory ? await readFamily() : null;
         const used = [...recipes.map((row) => row.photo), ...versions.map((row) => row.content?.photo),
             ...(family?.suggestions ?? []).map((row) => row.proposed?.photo)];
-        const names = [...new Set(used.filter((name) => name?.startsWith('upload-')))].sort();
+        // Removed photos are left out on purpose (before the photo-removal migration the list does not exist).
+        const removed = await readRows('removed_photos?select=bucket_id,name').catch(() => []);
+        const gone = (bucket) => new Set(removed.filter((row) => row.bucket_id === bucket).map((row) => row.name));
+        const removedPublic = gone('recipe-photos');
+        const removedPrivate = gone('suggested-photos');
+        const names = [...new Set(used.filter((name) => name?.startsWith('upload-') && !removedPublic.has(name)))].sort();
         // Suggested photos live in the private bucket; they are saved under suggested-photos/ in the backup.
-        const privateNames = [...new Set((family?.suggestions ?? []).map((row) => row.photo).filter(Boolean))].sort();
+        const privateNames = [...new Set((family?.suggestions ?? []).map((row) => row.photo).filter((name) => name && !removedPrivate.has(name)))].sort();
 
         mkdirSync(folder, { recursive: true });
         const data = [];
@@ -177,6 +189,7 @@ export async function backupPhotos(folder, { mode, signIn } = {}) {
             takenAt: new Date().toISOString(), mode,
             recipesRead: recipes.length, archivedRecipes: recipes.filter((row) => row.archived_at).length, versionsRead: versions.length,
             data, photos: names.length + privateNames.length, privatePhotos: privateNames.length, copied: files.length, missing, files,
+            removedPhotos: removed.map(({ bucket_id: bucket, name }) => `${bucket}/${name}`).sort(),
         };
         writeFileSync(join(folder, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`);
         if (missing.length) throw new Error(`${missing.length} photo(s) could not be copied: ${missing.map(({ name }) => name).join(', ')}`);
@@ -184,6 +197,35 @@ export async function backupPhotos(folder, { mode, signIn } = {}) {
     } finally {
         if (withHistory) await signOut();
     }
+}
+
+// Takes the given removed photos ([{ bucket_id, name, removal_id }]) out of every backup under backupsRoot, and
+// records each in that backup's manifest (scrubbed), so it still verifies. Returns [{ backup, name }] removed.
+// Already scrubbed photos are skipped, so running it again is safe.
+export function scrubBackups(backupsRoot, removedPhotos, { now = new Date().toISOString() } = {}) {
+    const done = [];
+    if (!existsSync(backupsRoot)) return done;
+    for (const backup of readdirSync(backupsRoot).sort()) {
+        const manifestPath = join(backupsRoot, backup, 'manifest.json');
+        if (!existsSync(manifestPath)) continue;
+        const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
+        let changed = false;
+        for (const { bucket_id: bucket, name, removal_id: removal } of removedPhotos) {
+            const saved = bucket === 'suggested-photos' ? `suggested-photos/${name}` : name;
+            const entry = manifest.files.find((file) => file.name === saved);
+            if (!entry) continue;
+            rmSync(join(backupsRoot, backup, saved), { force: true });
+            manifest.files = manifest.files.filter((file) => file !== entry);
+            manifest.photos -= 1;
+            if (bucket === 'suggested-photos') manifest.privatePhotos -= 1;
+            manifest.copied = manifest.files.length;
+            (manifest.scrubbed ??= []).push({ name: saved, removal, at: now });
+            changed = true;
+            done.push({ backup, name: saved });
+        }
+        if (changed) writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
+    }
+    return done;
 }
 
 // Checks every file in a backup against its manifest, and that the history in it still adds up.
@@ -222,7 +264,21 @@ export function verifyBackup(folder) {
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
     const root = fileURLToPath(new URL('../', import.meta.url));
     const verifyAt = process.argv.indexOf('--verify');
-    if (verifyAt > 0) {
+    if (process.argv.includes('--scrub-privacy')) {
+        // Run only after Tim says yes: it deletes files from the backups on this computer.
+        const env = Object.fromEntries(readFileSync(join(root, '.env.agent'), 'utf8').replace(/^\uFEFF/, '').split(/\r?\n/)
+            .map((line) => line.match(/^(\w+)='?(.*?)'?$/)).filter(Boolean).map(([, key, value]) => [key, value]));
+        await signInAgent(env.AGENT_EMAIL, env.AGENT_PASSWORD);
+        try {
+            const removals = await readRows('photo_removals?select=id,kind,photo_removal_items(bucket_id,name,status)&kind=eq.privacy');
+            const removed = removals.flatMap((removal) => removal.photo_removal_items.filter((item) => item.status === 'removed')
+                .map(({ bucket_id: bucket, name }) => ({ bucket_id: bucket, name, removal_id: removal.id })));
+            const done = scrubBackups(join(root, 'imports/backups'), removed);
+            console.log(done.length ? done.map(({ backup, name }) => `removed ${name} from ${backup}`).join('\n') : 'No backup held a privacy-removed photo.');
+        } finally {
+            await signOut();
+        }
+    } else if (verifyAt > 0) {
         const problems = verifyBackup(process.argv[verifyAt + 1]);
         console.log(problems.length ? `PROBLEMS:\n${problems.join('\n')}` : 'Backup verified: every recipe, version and photo is present and unchanged.');
         process.exitCode = problems.length ? 1 : 0;

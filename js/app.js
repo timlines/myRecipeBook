@@ -7,7 +7,8 @@
 // Hash links work on any static host (Vercel included) with no server routing,
 // and the browser's Back button returns to the gallery for free.
 import { archivePage } from './archive.js';
-import { canManage, forgetBook, isEditor, isOwner, loadBook, photoSource, waitingForMe } from './book.js';
+import { canManage, forgetBook, isEditor, isOwner, isRemovedPhoto, loadBook, photoSource, waitingForMe } from './book.js';
+import { photosPage } from './photos.js';
 import { button, element, link } from './dom.js';
 import { loginPage, recipeForm } from './editor.js';
 import { managePage } from './manage.js';
@@ -29,11 +30,11 @@ const filters = { text: '', category: '' }; // remembered when returning from a 
 let visit = 0; // counts page changes, so a slow page cannot replace a newer one
 let shownPages = 0; // the cover greets only a visit that starts on the home page
 
-// The recipe's photo, or its first letter when there is no photo or it fails to load.
+// The recipe's photo, or its first letter when there is no photo, it was removed, or it fails to load.
 function cardPhoto(recipe) {
     const placeholder = element('div', recipe.title.charAt(0).toUpperCase(), 'photo-placeholder');
     placeholder.setAttribute('aria-hidden', 'true');
-    if (!recipe.photo) return placeholder;
+    if (!recipe.photo || isRemovedPhoto(currentBook, recipe.photo)) return placeholder;
 
     const photo = element('img');
     photo.alt = ''; // decorative here: the title below names the recipe
@@ -221,7 +222,9 @@ function renderRecipe(recipe, book) {
     const article = element('article', undefined, 'recipe');
     article.append(header);
 
-    if (recipe.photo) {
+    if (isRemovedPhoto(book, recipe.photo)) {
+        article.append(element('div', 'Photo removed', 'photo photo-removed'));
+    } else if (recipe.photo) {
         const photo = element('img', undefined, 'photo');
         photo.alt = recipe.title;
         photo.addEventListener('error', () => photo.remove());
@@ -291,6 +294,10 @@ function renderEditorPage(route, book) {
     else if (page === 'manage') {
         if (!isOwner(book)) throw new Error('Only Kaylee or Tim can manage categories.');
         container.replaceChildren(managePage(book, showCurrentPage));
+    }
+    else if (page === 'photos') {
+        if (!isOwner(book)) throw new Error('Only Kaylee or Tim can manage photos.');
+        container.replaceChildren(photosPage());
     }
     else if (page === 'archive') container.replaceChildren(archivePage(book, showCurrentPage));
     else throw new Error('There is no page here.');

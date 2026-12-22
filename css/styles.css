@@ -1434,3 +1434,139 @@ body.has-cover .top-bar .site-header {
         grid-column: 1 / -1;
     }
 }
+
+/* ---------- Photos (owners): what each photo is used for, and removing the ones nobody needs ---------- */
+.photo-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(9.5rem, 1fr));
+    gap: 0.75rem;
+    margin: 0.5rem 0 1.25rem;
+}
+
+.photo-tile {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    margin: 0;
+    padding: 0.4rem;
+    border: 1px solid var(--rule);
+    border-radius: 0.5rem;
+    background: var(--card);
+    font-size: 0.85rem;
+}
+
+.photo-tile:has(input:checked) {
+    border-color: #9b2c1f;
+    box-shadow: 0 0 0 2px #9b2c1f;
+}
+
+.photo-tile input {
+    position: absolute;
+    top: 0.6rem;
+    left: 0.6rem;
+    width: 1.4rem;
+    height: 1.4rem;
+    accent-color: #9b2c1f;
+}
+
+.photo-tile p {
+    margin: 0;
+}
+
+.photo-thumb {
+    width: 100%;
+    aspect-ratio: 4 / 3;
+    object-fit: cover;
+    border-radius: 0.3rem;
+    background: var(--paper);
+}
+
+.photo-thumb.photo-placeholder {
+    font-size: 0.85rem;
+}
+
+.photo-labels {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem;
+}
+
+.photo-labels .chip {
+    padding: 0.05rem 0.45rem;
+    border: 1px solid var(--rule);
+    border-radius: 1rem;
+    background: var(--paper);
+    color: var(--muted);
+    font-size: 0.75rem;
+}
+
+.photo-labels .chip.in-use {
+    border-color: var(--accent);
+    color: var(--accent);
+}
+
+.removal-bar {
+    position: sticky;
+    bottom: 0;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    align-items: end;
+    padding: 0.6rem 0;
+    border-top: 1px solid var(--rule);
+    background: var(--paper);
+}
+
+.removal-bar .field {
+    flex: 1 1 12rem;
+    margin: 0;
+}
+
+.removal-preview .danger {
+    background: #9b2c1f;
+    color: var(--card);
+    margin-right: 0.5rem;
+}
+
+.removal-list {
+    padding: 0;
+    list-style: none;
+}
+
+.removal-row {
+    padding: 0.5rem 0;
+    border-bottom: 1px solid var(--rule);
+}
+
+.removal-row p {
+    margin: 0 0 0.25rem;
+}
+
+.removal-row button {
+    margin-right: 0.5rem;
+}
+
+.removal-title {
+    font-weight: bold;
+}
+
+.removal-report {
+    padding: 0.6rem 0.9rem;
+    border-left: 4px solid var(--accent);
+    background: var(--card);
+}
+
+.photo-removed {
+    display: grid;
+    place-items: center;
+    aspect-ratio: 4 / 3;
+    background: var(--paper);
+    color: var(--muted);
+    font-style: italic;
+}
+
+.removal-bar .problem {
+    flex-basis: 100%;
+    margin: 0;
+}
