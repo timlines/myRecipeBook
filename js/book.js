@@ -2,7 +2,7 @@
 // Recipes change only through the database's own functions (create_recipe, save_recipe, archive_recipe,
 // restore_recipe, import_recipes). Each change names the revision it expects, so nobody's edit is ever
 // silently replaced. Recipes are never deleted, only archived, and photos are never deleted.
-import { callFunction, isSignedIn, photoUrl, readRows, uploadPhoto, userId, writeRows } from './supabase.js';
+import { callFunction, isSignedIn, photoUrl, publishSuggestedPhoto, readRows, uploadPhoto, uploadSuggestedPhoto, userId, writeRows } from './supabase.js';
 
 const BUNDLED_PATH = 'data/recipes.json';
 const UPLOADED = 'upload-'; // photos added in the app; all others ship with the site in images/
@@ -125,7 +125,10 @@ function explain(error) {
         suggestion_closed: 'This suggestion was already decided.',
         suggestion_missing: 'This suggestion was not found.',
         suggestion_outdated: 'The recipe changed after this suggestion was made.',
-        suggestion_photo: 'A suggestion cannot change the photo yet. Ask the person who looks after this recipe to add it.',
+        suggestion_photo: 'That photo could not be used for this suggestion. Choose it again and resend.',
+        suggestion_photo_used: 'That photo is already part of another suggestion.',
+        photo_not_published: 'The photo could not be published yet. Nothing was changed. Try accepting again.',
+        no_photo: 'This suggestion has no photo.',
     }[error.hint];
     if (error.uncertain) {
         return Object.assign(new Error('We could not confirm whether that was saved. Check the recipe before trying again.'),
@@ -178,18 +181,30 @@ export async function saveRecipe(recipe, { isNew, baseRevision, newPhoto, note }
 // ---------- Suggestions ----------
 
 // Sends a suggested version of a recipe. baseRevision is the revision the suggestion started from.
-// A suggestion keeps the recipe's photo: suggested photos are not possible yet (they would be public at once).
-export async function suggestChange(recipe, { baseRevision, note } = {}) {
+// A suggested photo goes to the private bucket first. It is published only when the suggestion is accepted.
+export async function suggestChange(recipe, { baseRevision, note, newPhoto } = {}) {
+    const proposed = { ...recipe };
+    if (newPhoto) {
+        proposed.photo = `${userId()}/${crypto.randomUUID()}.jpg`;
+        await uploadSuggestedPhoto(proposed.photo, newPhoto);
+    }
     try {
-        return await run('suggest_change', { id: recipe.id, expected_revision: baseRevision ?? null, recipe: toRow(recipe), note });
+        return await run('suggest_change', { id: recipe.id, expected_revision: baseRevision ?? null, recipe: toRow(proposed), note });
     } finally {
         forgetBook();
     }
 }
 
 // revision: the recipe's revision as the steward saw it. overNewerChanges: they looked again and still accept.
+// With a photo it is three steps, because copying a file and changing the database cannot be one transaction:
+// the database names the public copy, the photo is copied, then accepting checks the copy is the reviewed file.
+// Every step can be repeated safely, so a failure part way is fixed by trying again.
 export async function acceptSuggestion(suggestion, revision, { note, overNewerChanges = false } = {}) {
     try {
+        if (suggestion.photo) {
+            const { from, to } = await run('begin_photo_publish', { suggestion_id: suggestion.id, expected_revision: revision });
+            await publishSuggestedPhoto(from, to);
+        }
         return await run('accept_suggestion', { suggestion_id: suggestion.id, expected_revision: revision, note, over_newer_changes: overNewerChanges });
     } finally {
         forgetBook();

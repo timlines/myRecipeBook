@@ -148,6 +148,43 @@ export async function writeRows(query, method, body, prefer = 'return=representa
 
 export const photoUrl = (name) => `${SUPABASE_URL}/storage/v1/object/public/${PHOTO_BUCKET}/${encodeURIComponent(name)}`;
 
+// ---------- Suggested photos: a private bucket, seen only by the uploader, the recipe's steward and owners ----------
+const SUGGESTED_BUCKET = 'suggested-photos';
+const objectPath = (name) => name.split('/').map(encodeURIComponent).join('/');
+
+export async function uploadSuggestedPhoto(name, blob) {
+    await request(`/storage/v1/object/${SUGGESTED_BUCKET}/${objectPath(name)}`, {
+        method: 'POST', body: blob, type: 'image/jpeg', token: await accessToken(), timeout: 60000,
+    });
+}
+
+// The suggested photo itself, read with the signed-in person's own login (no shareable link is made).
+export async function readSuggestedPhoto(name) {
+    let response;
+    try {
+        response = await fetch(`${SUPABASE_URL}/storage/v1/object/authenticated/${SUGGESTED_BUCKET}/${objectPath(name)}`, {
+            headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${await accessToken()}` }, signal: AbortSignal.timeout(30000),
+        });
+    } catch {
+        throw new Error('Could not reach the cookbook. Check your connection and try again.');
+    }
+    if (!response.ok) throw new Error('This photo could not be shown.');
+    return response.blob();
+}
+
+// Publishing: copies a suggested photo to the public bucket under the name the database gave it.
+// A copy that is already there (from an earlier try) is fine: accepting checks it is the same file.
+export async function publishSuggestedPhoto(from, to) {
+    try {
+        await request('/storage/v1/object/copy', {
+            method: 'POST', token: await accessToken(), timeout: 60000,
+            body: { bucketId: SUGGESTED_BUCKET, sourceKey: from, destinationBucket: PHOTO_BUCKET, destinationKey: to },
+        });
+    } catch (error) {
+        if (!/already exists|Duplicate/i.test(error.message)) throw error;
+    }
+}
+
 export async function uploadPhoto(name, blob) {
     await request(`/storage/v1/object/${PHOTO_BUCKET}/${encodeURIComponent(name)}`, {
         method: 'POST', body: blob, type: 'image/jpeg', token: await accessToken(), timeout: 60000,

@@ -372,3 +372,23 @@ test('The agent can send a suggestion; nothing changes until the steward accepts
     assert.equal(await run(['run', batch({ withdraw: [{ suggestion: 1 }] })]), 0);
     assert.equal(fake.suggestions[0].status, 'withdrawn');
 });
+
+test('The agent suggests a photo (kept private) and accepts a photo suggestion in three steps, with one yes each', async () => {
+    fake.me = { person: 'cody', owner: false, name: 'Cody (agent)' };
+    const publicBefore = fake.photos.size;
+    assert.equal(await run(['run', batch({ suggest: [{ id: 'chili', revision: version('chili') }], photos: { chili: 'real.jpg' } }, { 'real.jpg': JPEG })]), 0);
+    assert.match(output, /SUGGESTIONS TO SEND[\s\S]*photo: a new photo, kept private until accepted/);
+    const [s] = fake.suggestions;
+    assert.ok(s.photo && fake.suggestedPhotos.has(s.photo), 'uploaded to the private bucket');
+    assert.equal(fake.photos.size, publicBefore, 'nothing public');
+    assert.equal(fake.find('chili').photo, '');
+    // As the owner's agent: accept publishes the photo, then the recipe points at it.
+    fake.me = { person: 'kaylee', owner: true, name: 'Kaylee (agent)' };
+    output = '';
+    const code = await run(['run', batch({ accept: [{ suggestion: s.id, revision: version('chili') }] })]);
+    assert.equal(code, 0, output);
+    assert.match(output, /photo: the suggested photo is published/);
+    assert.equal(fake.find('chili').photo, s.publish_name);
+    assert.ok(fake.photos.has(s.publish_name));
+    assert.equal(s.status, 'accepted');
+});

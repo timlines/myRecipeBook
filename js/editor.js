@@ -163,9 +163,13 @@ export function recipeForm(book, original, { suggest = false } = {}) {
     let preview;
     const photoMessage = problemMessage();
     const photoBox = element('div', undefined, 'photo-box');
-    const photo = field('Photo', 'input', { type: 'file', accept: 'image/*' }, 'A new photo is kept only until this page closes, so save soon after choosing one.');
-    const removePhoto = button('Remove photo', 'secondary', () => {
-        photoName = '';
+    const photo = suggest
+        ? field('Suggest a new photo (optional)', 'input', { type: 'file', accept: 'image/*' },
+            'Only the person who looks after this recipe, and Kaylee and Tim, see it until it is accepted.')
+        : field('Photo', 'input', { type: 'file', accept: 'image/*' }, 'A new photo is kept only until this page closes, so save soon after choosing one.');
+    // A suggestion can offer a new photo but not take the photo away.
+    const removePhoto = button(suggest ? 'Keep the current photo' : 'Remove photo', 'secondary', () => {
+        if (!suggest) photoName = '';
         newPhoto = undefined;
         photo.control.value = '';
         showPhoto();
@@ -176,7 +180,7 @@ export function recipeForm(book, original, { suggest = false } = {}) {
         const image = element('img', undefined, 'photo');
         image.alt = 'Chosen photo';
         image.src = preview ?? (photoName && photoSource(photoName));
-        photoBox.replaceChildren(...(newPhoto || photoName ? [image, removePhoto] : []));
+        photoBox.replaceChildren(...(newPhoto || photoName ? [image, ...(!suggest || newPhoto ? [removePhoto] : [])] : []));
     }
     let save;
     photo.control.addEventListener('change', () => {
@@ -345,9 +349,9 @@ export function recipeForm(book, original, { suggest = false } = {}) {
             if (errors.length) throw new Error(`Please fix: ${errors.join('; ')}.`);
             if (suggest) {
                 const fields = (item) => sortedJson(toRow(item));
-                if (fields(recipe) === fields(original)) throw new Error('This is the same as the recipe now. Change something before sending.');
+                if (!newPhoto && fields(recipe) === fields(original)) throw new Error('This is the same as the recipe now. Change something before sending.');
                 try {
-                    await suggestChange(recipe, { baseRevision, note: values.why.trim() });
+                    await suggestChange(recipe, { baseRevision, newPhoto, note: values.why.trim() });
                 } catch (error) {
                     if (error.hint === 'revision_conflict' || error.hint === 'recipe_archived') showChanged(await readLatest());
                     throw error;
@@ -393,8 +397,7 @@ export function recipeForm(book, original, { suggest = false } = {}) {
     const heading = suggest ? `Suggest a change: ${original.title}` : original ? 'Edit recipe' : 'Add a recipe';
     const intro = suggest ? [element('p', 'Change anything below. Nothing changes in the book until the person who looks after this recipe accepts it.', 'hint')] : [];
     form.append(element('h1', heading), ...intro, notice, draftWarning, title.wrapper, category.wrapper,
-        // A suggestion cannot change the photo yet: a new photo would be public before anyone approved it.
-        ...(suggest ? [] : [photo.wrapper, photoMessage, photoBox]), groups,
+        photo.wrapper, photoMessage, photoBox, groups,
         button('Add another group', 'secondary', () => addGroup({ name: '', text: '' })),
         steps.wrapper, chef.wrapper, amount.wrapper, notes.wrapper, source.wrapper, ...(suggest ? [why.wrapper] : []), message, actions);
     return form;

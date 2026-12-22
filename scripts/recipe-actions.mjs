@@ -3,12 +3,12 @@
 // cannot delete: nothing can. Recipes are archived instead, and every photo is kept.
 // recipes.mjs is the command line on top. Nothing here reads files or asks questions, so other tools can reuse it.
 // Supabase is the only source. This never falls back to the copy bundled with the site.
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { addCategory, renameCategory, toRecipe, toRow } from '../js/book.js';
 import { toLine } from '../js/ingredient-text.js';
 import { checkRecipe } from '../js/recipe-format.js';
-import { callFunction, isSignedIn, readRows, signIn, signOut, uploadPhoto, writeRows } from '../js/supabase.js';
+import { callFunction, isSignedIn, publishSuggestedPhoto, readRows, signIn, signOut, uploadPhoto, uploadSuggestedPhoto, userId, writeRows } from '../js/supabase.js';
 
 const UPLOADED = 'upload-'; // the app's prefix for photos kept in Supabase
 const MAX_PHOTO_BYTES = 2097152; // the storage bucket refuses anything larger
@@ -207,6 +207,7 @@ export function planBatch(batch, book, photos = new Map()) {
         }
     }
     // Suggestions. suggest: { id, revision, set, note } proposes a change for the recipe's steward to decide.
+    // A picture listed under "photos" for that recipe is suggested with it, kept private until accepted.
     // accept: { suggestion, revision, overNewerChanges? }, decline: { suggestion, note? }, withdraw: { suggestion }.
     for (const { id, revision, set = {}, note = '', ...extra } of batch.suggest ?? []) {
         once(id);
@@ -217,9 +218,10 @@ export function planBatch(batch, book, photos = new Map()) {
         if (!before) { skipped.push(`${id}: ${archived.has(id) ? 'archived' : 'no longer in the cookbook'}`); continue; }
         const after = { ...before, ...set };
         const changed = EDITABLE.filter((field) => !same(before[field], after[field]));
-        if (!changed.length) { problems.push(`${before.title}: the suggestion changes nothing`); continue; }
+        const photo = photos.has(id);
+        if (!changed.length && !photo) { problems.push(`${before.title}: the suggestion changes nothing`); continue; }
         if (book.revisions[id] !== revision) { skipped.push(`${before.title}: someone changed it since it was last read`); continue; }
-        if (check(after)) plan.suggest.push({ id, title: before.title, revision, before, after, changed, note });
+        if (check(after)) plan.suggest.push({ id, title: before.title, revision, before, after, changed, note, photo });
     }
     const openById = new Map((book.suggestions ?? []).map((item) => [item.id, item]));
     const decided = new Set();
@@ -246,7 +248,8 @@ export function planBatch(batch, book, photos = new Map()) {
         }
         if (item.base_revision !== revision) notes.push(`${recipe.title}: accepting suggestion ${suggestion} replaces changes made after it`);
         const { proposed, changed } = suggestionChanges(item, recipe);
-        plan.accept.push({ suggestion, revision, overNewerChanges: item.base_revision !== revision, title: recipe.title, author: item.author_name, before: recipe, after: proposed, changed });
+        plan.accept.push({ suggestion, revision, overNewerChanges: item.base_revision !== revision, title: recipe.title, author: item.author_name,
+            before: recipe, after: proposed, changed: changed.filter((field) => field !== 'photo'), photo: Boolean(item.photo) });
     }
     for (const { suggestion, note = '', ...extra } of batch.decline ?? []) {
         if (Object.keys(extra).length) { problems.push(`suggestion ${suggestion}: decline takes "suggestion" and "note"`); continue; }
@@ -304,8 +307,10 @@ export function describePlan(plan) {
         return [`    ${field}:`, ...gone.map((line) => `      - ${line}`), ...added.map((line) => `      + ${line}`), ...moved];
     });
     section('CHANGED RECIPES', plan.edit.map((item) => [item.title, ...changes(item)].join('\n  ')));
-    section('SUGGESTIONS TO SEND (nothing changes until the steward accepts)', plan.suggest.map((item) => [item.title, ...changes(item), ...(item.note ? [`    note: ${item.note}`] : [])].join('\n  ')));
-    section('ACCEPT SUGGESTIONS (the recipe changes)', plan.accept.map((item) => [`#${item.suggestion} ${item.title}, from ${item.author}${item.overNewerChanges ? ' (replaces newer changes)' : ''}`, ...changes(item)].join('\n  ')));
+    section('SUGGESTIONS TO SEND (nothing changes until the steward accepts)', plan.suggest.map((item) => [item.title, ...changes(item),
+        ...(item.photo ? ['    photo: a new photo, kept private until accepted'] : []), ...(item.note ? [`    note: ${item.note}`] : [])].join('\n  ')));
+    section('ACCEPT SUGGESTIONS (the recipe changes)', plan.accept.map((item) => [`#${item.suggestion} ${item.title}, from ${item.author}${item.overNewerChanges ? ' (replaces newer changes)' : ''}`,
+        ...changes(item), ...(item.photo ? ['    photo: the suggested photo is published (look at it in the app first)'] : [])].join('\n  ')));
     section('DECLINE SUGGESTIONS', plan.decline.map(({ suggestion, title, author, note }) => `#${suggestion} ${title}, from ${author}${note ? `: ${note}` : ''}`));
     section('WITHDRAW SUGGESTIONS', plan.withdraw.map(({ suggestion, title }) => `#${suggestion} ${title}`));
     section('ARCHIVED (hidden from the book, can be restored)', plan.archive.map(({ title }) => title));
@@ -319,6 +324,7 @@ export function describePlan(plan) {
 }
 
 // ---------- Applying ----------
+
 
 async function storePhoto(name, bytes) {
     try {
@@ -391,10 +397,22 @@ export async function applyPlan(plan, photos = new Map(), report = () => {}) {
                     if (now.revision === revision) return undefined;
                     return now.archived === (kind === 'archive') ? ['saved'] : ['skipped', 'someone changed it since it was last read'];
                 })),
-        ...plan.suggest.map(({ id, title, revision, after, note }) => () => attempt(`suggest ${title}`,
-            () => callFunction('suggest_change', { id, expected_revision: revision, recipe: toRow(after), note }))),
-        ...plan.accept.map(({ suggestion, title, revision, overNewerChanges }) => () => attempt(`accept #${suggestion} ${title}`,
-            () => callFunction('accept_suggestion', { suggestion_id: suggestion, expected_revision: revision, over_newer_changes: overNewerChanges }))),
+        ...plan.suggest.map(({ id, title, revision, after, note, photo }) => () => attempt(`suggest ${title}`, async () => {
+            const recipe = { ...after };
+            if (photo) {
+                recipe.photo = `${userId()}/${randomUUID()}.jpg`;
+                await uploadSuggestedPhoto(recipe.photo, new Blob([photos.get(id)], { type: 'image/jpeg' })); // checked: a JPEG with no hidden details
+            }
+            return callFunction('suggest_change', { id, expected_revision: revision, recipe: toRow(recipe), note });
+        })),
+        // With a photo, the same three steps as the app: name the public copy, copy it, accept (which checks the copy).
+        ...plan.accept.map(({ suggestion, title, revision, overNewerChanges, photo }) => () => attempt(`accept #${suggestion} ${title}`, async () => {
+            if (photo) {
+                const { from, to } = await callFunction('begin_photo_publish', { suggestion_id: suggestion, expected_revision: revision });
+                await publishSuggestedPhoto(from, to);
+            }
+            return callFunction('accept_suggestion', { suggestion_id: suggestion, expected_revision: revision, over_newer_changes: overNewerChanges });
+        })),
         ...plan.decline.map(({ suggestion, title, note }) => () => attempt(`decline #${suggestion} ${title}`,
             () => callFunction('decline_suggestion', { suggestion_id: suggestion, note }))),
         ...plan.withdraw.map(({ suggestion, title }) => () => attempt(`withdraw #${suggestion} ${title}`,

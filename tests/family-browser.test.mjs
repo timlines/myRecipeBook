@@ -40,7 +40,7 @@ try {
     result.formTitle = form.querySelector('h1').textContent;
     result.formButton = form.querySelector('button.primary').textContent;
     result.noArchive = !buttonIn(form, 'Archive recipe');
-    result.noPhotoField = ![...form.querySelectorAll('label')].some((label) => /photo/i.test(label.textContent));
+    result.photoField = [...form.querySelectorAll('.field')].find((field) => /photo/i.test(field.textContent))?.querySelector('label, span')?.textContent;
     // Someone else changes the recipe meanwhile: "Start again" keeps it a suggestion (Codex MEDIUM-02).
     fake.personEdits('pancakes', { notes: 'Changed meanwhile' });
     type(notesOf(form), 'My idea');
@@ -133,7 +133,7 @@ test("Family: suggest on others' recipes, edit your own; owners accept or declin
     assert.equal(r.formTitle, 'Suggest a change: Pancakes');
     assert.equal(r.formButton, 'Send suggestion');
     assert.equal(r.noArchive, true);
-    assert.equal(r.noPhotoField, true);
+    assert.match(r.photoField, /^Suggest a new photo/);
     assert.deepEqual(r.restarted, ['Suggest a change: Pancakes', 'Send suggestion']);
     assert.match(r.unchanged, /same as the recipe/);
     assert.equal(r.afterSend, '#pancakes');

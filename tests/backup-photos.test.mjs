@@ -183,15 +183,18 @@ test('A save during the backup: it reads again and saves a matching set; if edit
 
 test('Family editing: suggestions with their decisions and the people list are saved and verified (Codex family MEDIUM-03)', async () => {
     const fake = fakeSupabase({ recipes: [row('pie', '')], versions: [{ photo: '' }] });
-    fake.suggestions.push({ id: 1, recipe_id: 'pie', author_name: 'Jess', status: 'declined', decision_note: 'plain is better', proposed: { photo: 'upload-suggested.jpg' } });
-    fake.photos.set('upload-suggested.jpg', 'S');
+    fake.suggestions.push({ id: 1, recipe_id: 'pie', author_name: 'Jess', status: 'declined', decision_note: 'plain is better',
+        proposed: { photo: '' }, photo: 'jess/11111111-1111-1111-1111-111111111111.jpg' });
+    fake.suggestedPhotos.set('jess/11111111-1111-1111-1111-111111111111.jpg', { body: 'S', owner: 'jess' });
     globalThis.fetch = fake.fetch;
     const manifest = await backupPhotos(folder, { mode: 'with-history', signIn });
     assert.deepEqual(manifest.data.map(({ name, rows }) => [name, rows]),
         [['recipes.json', 1], ['versions.json', 2], ['suggestions.json', 1], ['people.json', 2]]);
     assert.equal(json('suggestions.json')[0].decision_note, 'plain is better');
     assert.deepEqual(json('people.json').map(({ display_name: name, acts_for: actsFor }) => [name, actsFor]), [['Kaylee', null], ['', 'kaylee']]);
-    assert.deepEqual(manifest.files.map(({ name }) => name), ['upload-suggested.jpg']); // a photo only a suggestion uses
+    // A declined suggestion's photo, kept private in the cookbook, is in the backup too.
+    assert.deepEqual(manifest.files.map(({ name }) => name), ['suggested-photos/jess/11111111-1111-1111-1111-111111111111.jpg']);
+    assert.equal(readFileSync(join(folder, 'suggested-photos/jess/11111111-1111-1111-1111-111111111111.jpg'), 'utf8'), 'S');
     assert.deepEqual(verifyBackup(folder), []);
     // A changed or missing family file is caught.
     writeFileSync(join(folder, 'people.json'), '[]\n');

@@ -13,9 +13,9 @@
 // It never changes or deletes anything. It exits with an error if anything is missing or does not add up.
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { callFunction, photoUrl, readRows, signOut } from '../js/supabase.js';
+import { callFunction, photoUrl, readRows, readSuggestedPhoto, signOut } from '../js/supabase.js';
 import { signInAgent } from './recipe-actions.mjs';
 
 export const MODES = ['before-history', 'with-history'];
@@ -138,6 +138,8 @@ export async function backupPhotos(folder, { mode, signIn } = {}) {
         const used = [...recipes.map((row) => row.photo), ...versions.map((row) => row.content?.photo),
             ...(family?.suggestions ?? []).map((row) => row.proposed?.photo)];
         const names = [...new Set(used.filter((name) => name?.startsWith('upload-')))].sort();
+        // Suggested photos live in the private bucket; they are saved under suggested-photos/ in the backup.
+        const privateNames = [...new Set((family?.suggestions ?? []).map((row) => row.photo).filter(Boolean))].sort();
 
         mkdirSync(folder, { recursive: true });
         const data = [];
@@ -162,10 +164,19 @@ export async function backupPhotos(folder, { mode, signIn } = {}) {
             writeFileSync(join(folder, name), bytes);
             files.push({ name, bytes: bytes.length, sha256: sha256(bytes) });
         }
+        for (const name of privateNames) {
+            const saved = `suggested-photos/${name}`;
+            let bytes = null;
+            try { bytes = Buffer.from(await (await readSuggestedPhoto(name)).arrayBuffer()); } catch { /* listed as missing */ }
+            if (!bytes?.length) { missing.push({ name: saved, status: 'unreadable' }); continue; }
+            mkdirSync(dirname(join(folder, saved)), { recursive: true });
+            writeFileSync(join(folder, saved), bytes);
+            files.push({ name: saved, bytes: bytes.length, sha256: sha256(bytes) });
+        }
         const manifest = {
             takenAt: new Date().toISOString(), mode,
             recipesRead: recipes.length, archivedRecipes: recipes.filter((row) => row.archived_at).length, versionsRead: versions.length,
-            data, photos: names.length, copied: files.length, missing, files,
+            data, photos: names.length + privateNames.length, privatePhotos: privateNames.length, copied: files.length, missing, files,
         };
         writeFileSync(join(folder, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`);
         if (missing.length) throw new Error(`${missing.length} photo(s) could not be copied: ${missing.map(({ name }) => name).join(', ')}`);

@@ -1303,6 +1303,13 @@ body.has-cover .top-bar .site-header {
 
 /* ---------- Suggestions ---------- */
 
+.suggested-part .photo {
+    display: block;
+    width: 100%;
+    max-width: 18rem;
+    border-radius: 0.4rem;
+}
+
 #menu-button.has-news::after {
     content: "";
     position: absolute;

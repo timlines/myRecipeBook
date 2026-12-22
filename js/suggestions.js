@@ -1,6 +1,7 @@
 // Suggestions: family members suggest changes to recipes they don't look after; the recipe's steward
 // (the person who added it) or an owner accepts or declines. Only signed-in editors ever see these.
-import { acceptSuggestion, canManage, declineSuggestion, openSuggestions, toRecipe, waitingForMe, withdrawSuggestion } from './book.js';
+import { acceptSuggestion, canManage, declineSuggestion, openSuggestions, photoSource, toRecipe, waitingForMe, withdrawSuggestion } from './book.js';
+import { readSuggestedPhoto } from './supabase.js';
 import { attempt, problemMessage } from './editor.js';
 import { button, element, link } from './dom.js';
 import { formatIngredient } from './measurements.js';
@@ -17,16 +18,47 @@ const same = (a, b) => sortedJson(a) === sortedJson(b);
 const when = (stamp) => new Date(stamp).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 
 // The suggested recipe, and which parts differ from the recipe as it is now.
+// A suggested photo is kept apart (suggestion.photo, in the private bucket) until accepted.
 function compare(suggestion, recipe) {
-    const proposed = toRecipe({ id: suggestion.recipe_id, ...suggestion.proposed });
-    const changed = FIELDS.filter(([key]) => !same(proposed[key], recipe[key]));
+    const proposed = toRecipe({ id: suggestion.recipe_id, ...suggestion.proposed, photo: recipe.photo });
+    const changed = FIELDS.filter(([key]) => key !== 'photo' && !same(proposed[key], recipe[key]));
+    if (suggestion.photo) changed.unshift(['photo', 'Photo']);
     return { proposed, changed };
 }
 
+// The suggested photo, fetched with the reviewer's own login when they open the change. No public link exists.
+function privatePhoto(suggestion) {
+    const box = element('div', undefined, 'suggested-photo');
+    const image = element('img', undefined, 'photo');
+    image.alt = `Photo suggested by ${suggestion.author_name}`;
+    const message = element('p', 'Loading the photo…', 'hint');
+    box.append(message);
+    box.load = async () => {
+        if (box.loaded) return;
+        box.loaded = true;
+        try {
+            image.src = URL.createObjectURL(await readSuggestedPhoto(suggestion.photo));
+            box.replaceChildren(image);
+        } catch (error) {
+            box.loaded = false;
+            message.textContent = error.message;
+        }
+    };
+    return box;
+}
+
 // Shows the parts that change: what it says now, and what the suggestion says.
-function changeDetails(proposed, recipe, changed) {
+function changeDetails(proposed, recipe, changed, suggestion) {
     const box = element('div', undefined, 'suggested');
-    const show = (key, value) => {
+    const show = (key, value, suggested) => {
+        if (key === 'photo' && suggested) return box.photo;
+        if (key === 'photo') {
+            if (!value) return element('p', 'No photo');
+            const image = element('img', undefined, 'photo');
+            image.alt = 'The photo now';
+            image.src = photoSource(value);
+            return image;
+        }
         if (key === 'ingredientGroups') {
             const list = element('ul');
             for (const group of value) {
@@ -40,14 +72,15 @@ function changeDetails(proposed, recipe, changed) {
             list.append(...value.map((step) => element('li', step)));
             return list;
         }
-        return element('p', key === 'photo' ? (value ? 'A new photo' : 'No photo') : value || '(empty)');
+        return element('p', value || '(empty)');
     };
+    if (suggestion.photo) box.photo = privatePhoto(suggestion);
     for (const [key, label] of changed) {
         const part = element('div', undefined, 'suggested-part');
         const now = element('div', undefined, 'was');
         now.append(element('p', 'Now', 'suggested-label'), show(key, recipe[key]));
         const then = element('div', undefined, 'becomes');
-        then.append(element('p', 'Suggested', 'suggested-label'), show(key, proposed[key]));
+        then.append(element('p', 'Suggested', 'suggested-label'), show(key, proposed[key], true));
         part.append(element('h4', label), now, then);
         box.append(part);
     }
@@ -71,8 +104,10 @@ function suggestionCard(suggestion, recipe, book, onChanged, { showRecipe = fals
     }
 
     const details = element('details');
-    details.append(element('summary', 'See the change'), changed.length ? changeDetails(proposed, recipe, changed)
-        : element('p', 'This matches the recipe as it is now.', 'hint'));
+    const change = changed.length ? changeDetails(proposed, recipe, changed, suggestion) : null;
+    details.append(element('summary', suggestion.photo ? 'See the change and the photo' : 'See the change'),
+        change ?? element('p', 'This matches the recipe as it is now.', 'hint'));
+    details.addEventListener('toggle', () => { if (details.open) change?.photo?.load(); });
     card.append(details);
     if (book.revisions.get(recipe.id) !== suggestion.base_revision) {
         card.append(element('p', 'The recipe has changed since this was suggested. Accepting it replaces those newer changes.', 'hint warning'));

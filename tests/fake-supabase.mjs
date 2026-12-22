@@ -24,6 +24,8 @@ export function fakeSupabase({ recipes = [], categories = ['Breads', 'Desserts']
     const fake = {
         recipes: recipes.map((row) => ({ archived_at: null, ...store(row) })), photos: new Map(), log: [],
         recipe_versions: [], historyBroken: false, suggestions: [], me,
+        suggestedPhotos: new Map(), // the private bucket: name -> { body, owner }
+        failCopy: false, // the next publish (copy) fails once
         offlineAfter: Infinity, beforeWrite: null, loseAnswer: false, notEditor: false,
         categories: categories.map((name, index) => ({ name, position: index + 1 })),
         // Someone else saves in the app, at any moment.
@@ -72,9 +74,17 @@ export function fakeSupabase({ recipes = [], categories = ['Breads', 'Desserts']
             if (!row) return refuse(404, 'recipe_missing');
             if (row.revision !== expected) return refuse(409, 'revision_conflict', { current_revision: row.revision });
             if (row.archived_at) return refuse(422, 'recipe_archived');
-            if (JSON.stringify(rearrange(pick(recipe))) === JSON.stringify(rearrange(pick(row)))) return refuse(422, 'invalid_recipe');
+            let photo = null;
+            if ((recipe.photo ?? row.photo) !== row.photo) {
+                const file = fake.suggestedPhotos.get(recipe.photo);
+                if (!file || file.owner !== fake.me.person) return refuse(422, 'suggestion_photo');
+                photo = recipe.photo;
+            }
+            const proposed = { ...pick(recipe), photo: row.photo };
+            if (!photo && JSON.stringify(rearrange(proposed)) === JSON.stringify(rearrange(pick(row)))) return refuse(422, 'invalid_recipe');
             const s = { id: fake.suggestions.length + 1, recipe_id: id, author_id: fake.me.person, author_name: fake.me.name,
-                base_revision: row.revision, proposed: pick(recipe), note: note ?? '', status: 'open', created_at: stamp() };
+                base_revision: row.revision, proposed, note: note ?? '', status: 'open', created_at: stamp(),
+                photo, photo_checksum: photo && fake.suggestedPhotos.get(photo).body, publish_name: null };
             fake.suggestions.unshift(s);
             return reply(s);
         },
@@ -84,10 +94,25 @@ export function fakeSupabase({ recipes = [], categories = ['Breads', 'Desserts']
             const row = fake.find(s.recipe_id);
             if (row.revision !== expected) return refuse(409, 'revision_conflict', { current_revision: row.revision });
             if (!manages(row)) return refuse(403, 'not_steward');
-            if (row.revision !== s.base_revision && !over) return refuse(409, 'suggestion_outdated', { base_revision: s.base_revision, current_revision: row.revision });
-            Object.assign(row, store(s.proposed, row.revision + 1));
+            if (row.revision !== s.base_revision && over !== true) return refuse(409, 'suggestion_outdated', { base_revision: s.base_revision, current_revision: row.revision });
+            let photo = row.photo;
+            if (s.photo) {
+                if (!s.publish_name || fake.photos.get(s.publish_name) !== s.photo_checksum) return refuse(409, 'photo_not_published');
+                photo = s.publish_name;
+            }
+            Object.assign(row, store({ ...s.proposed, photo }, row.revision + 1));
             decide(s, 'accepted').accepted_revision = row.revision;
             return reply({ recipe: row, suggestion_id: s.id });
+        },
+        begin_photo_publish({ suggestion_id: id, expected_revision: expected }) {
+            const [s, problem] = openSuggestion(id);
+            if (!s) return problem;
+            const row = fake.find(s.recipe_id);
+            if (row.revision !== expected) return refuse(409, 'revision_conflict', { current_revision: row.revision });
+            if (!manages(row)) return refuse(403, 'not_steward');
+            if (!s.photo) return refuse(422, 'no_photo');
+            s.publish_name ??= `upload-published-${s.id}.jpg`;
+            return reply({ suggestion_id: s.id, from: s.photo, to: s.publish_name });
         },
         decline_suggestion({ suggestion_id: id, note }) {
             const [s, problem] = openSuggestion(id);
@@ -173,6 +198,31 @@ export function fakeSupabase({ recipes = [], categories = ['Breads', 'Desserts']
         if (pathname.startsWith('/rest/v1/rpc/')) {
             const run = functions[pathname.split('/').pop()];
             return answer(run ? run(JSON.parse(body)) : reply({ message: 'no such function' }, 404));
+        }
+        // The private bucket: upload into your own folder; read if you uploaded it or decide on its suggestion.
+        if (pathname.includes('/suggested-photos/')) {
+            const name = decodeURIComponent(pathname.split('/suggested-photos/')[1]);
+            if (method === 'POST') {
+                // (The own-folder rule is the database's; it is tested in the SQL tests.)
+                if (!signedIn || !/^[^/]+\/[0-9a-f-]{36}\.jpg$/.test(name)) return reply({ message: 'new row violates row-level security policy' }, 403);
+                if (fake.suggestedPhotos.has(name)) return reply({ message: 'The resource already exists' }, 400);
+                fake.suggestedPhotos.set(name, { body: await new Response(body).text(), owner: fake.me.person });
+                return reply({});
+            }
+            const file = fake.suggestedPhotos.get(name);
+            const suggestion = fake.suggestions.find((item) => item.photo === name);
+            const allowed = signedIn && file && (fake.me.owner || file.owner === fake.me.person || (suggestion && manages(fake.find(suggestion.recipe_id))));
+            return allowed ? new Response(file.body) : reply({ message: 'Object not found' }, 404);
+        }
+        if (pathname === '/storage/v1/object/copy') {
+            const { bucketId, sourceKey, destinationBucket, destinationKey } = JSON.parse(body);
+            if (fake.failCopy) { fake.failCopy = false; return reply({ message: 'copy failed' }, 500); }
+            const file = bucketId === 'suggested-photos' && fake.suggestedPhotos.get(sourceKey);
+            const suggestion = fake.suggestions.find((item) => item.photo === sourceKey);
+            if (!signedIn || !file || !suggestion || !manages(fake.find(suggestion.recipe_id)) || destinationBucket !== 'recipe-photos') return reply({ message: 'Object not found' }, 404);
+            if (fake.photos.has(destinationKey)) return reply({ message: 'The resource already exists' }, 409);
+            fake.photos.set(destinationKey, file.body);
+            return reply({ Key: `recipe-photos/${destinationKey}` });
         }
         if (pathname.startsWith('/storage/')) {
             const name = pathname.split('/').pop();
