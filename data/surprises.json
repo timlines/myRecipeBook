@@ -1,0 +1,76 @@
+{
+  "about": "Family surprises: splash lines under the search on the home page, and secret recipes found only by searching their exact word. Not recipes: never counted, listed, imported or backed up. Add one by adding an entry. Kaylee approves anything from family conversations before it goes live.",
+  "splash": [
+    { "text": "Throw Up Stew" },
+    { "text": "Powered by Spaco" },
+    { "text": "If you don't like it, there is a PB&J" },
+    { "text": "Anything but beets and raisins" },
+    { "text": "The Percival Ghost approves", "weight": 0.5 },
+    { "text": "Bugaboo's Family Collections" },
+    { "text": "The Secrets of the Deadly X", "weight": 0.5 },
+    { "text": "Now featuring Festive Fajitas" },
+    { "text": "Cook till it's done" }
+  ],
+  "secrets": [
+    {
+      "id": "spacos",
+      "words": ["spaco", "spacos", "spaghetti tacos"],
+      "title": "Spacos (Spaghetti Tacos)",
+      "chef": "",
+      "category": "Main Dishes",
+      "yield": "12 spacos",
+      "photo": "",
+      "sourceUrl": "",
+      "ingredientGroups": [
+        {
+          "name": "",
+          "ingredients": [
+            { "amount": "8", "unit": "oz", "name": "spaghetti" },
+            { "amount": "1", "unit": "lb", "name": "ground beef or Italian sausage" },
+            { "amount": "1", "unit": "jar", "name": "marinara sauce (24 oz)" },
+            { "amount": "1", "unit": "tsp", "name": "Italian seasoning" },
+            { "amount": "12", "unit": "", "name": "hard taco shells" },
+            { "amount": "1", "unit": "cup", "name": "shredded mozzarella" },
+            { "amount": "1/2", "unit": "cup", "name": "grated Parmesan" }
+          ]
+        }
+      ],
+      "instructions": [
+        "Cook the spaghetti as the package says. Drain.",
+        "Brown the meat in a large pan and drain the fat. Stir in the marinara and Italian seasoning and simmer 5 minutes.",
+        "Toss the spaghetti in the sauce.",
+        "Warm the taco shells on a baking sheet at 350°F for 5 minutes.",
+        "Fill each shell with spaghetti using tongs. Top with mozzarella and Parmesan.",
+        "Serve right away, before the shells go soft. Forks optional."
+      ],
+      "notes": "A made-up stand-in for the real thing. Jessica, send in the true Spaco and it takes this one's place."
+    },
+    {
+      "id": "pbj",
+      "words": ["pb&j", "pbj", "pb and j", "pbnj"],
+      "title": "If You Don't Like It, There Is a PB&J",
+      "chef": "Cody",
+      "category": "Main Dishes",
+      "yield": "1 sandwich (and 1 satisfied picky eater)",
+      "photo": "",
+      "sourceUrl": "",
+      "ingredientGroups": [
+        {
+          "name": "",
+          "ingredients": [
+            { "amount": "2", "unit": "", "name": "slices bread" },
+            { "amount": "2", "unit": "tbsp", "name": "peanut butter" },
+            { "amount": "1", "unit": "tbsp", "name": "jelly" }
+          ]
+        }
+      ],
+      "instructions": [
+        "Look at what's for dinner. Decide against it, politely.",
+        "Spread peanut butter on one slice and jelly on the other.",
+        "Press together. Cut diagonally if you're fancy.",
+        "Eat while everyone else enjoys dinner."
+      ],
+      "notes": "Available any night the menu disappoints."
+    }
+  ]
+}
