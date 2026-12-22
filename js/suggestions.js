@@ -16,9 +16,10 @@ const sortedJson = (value) => JSON.stringify(value ?? '', (key, item) => (item &
 const same = (a, b) => sortedJson(a) === sortedJson(b);
 const when = (stamp) => new Date(stamp).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 
-// The suggested recipe, and which parts differ from the recipe as it is now.
+// The suggested recipe, and which parts differ from the recipe as it is now. Suggestions cannot change the
+// photo, and accepting keeps the recipe's photo as it is now, so the comparison does too (Codex review 3).
 function compare(suggestion, recipe) {
-    const proposed = toRecipe({ id: suggestion.recipe_id, ...suggestion.proposed });
+    const proposed = toRecipe({ id: suggestion.recipe_id, ...suggestion.proposed, photo: recipe.photo });
     const changed = FIELDS.filter(([key]) => !same(proposed[key], recipe[key]));
     return { proposed, changed };
 }
@@ -75,7 +76,7 @@ function suggestionCard(suggestion, recipe, book, onChanged, { showRecipe = fals
         : element('p', 'This matches the recipe as it is now.', 'hint'));
     card.append(details);
     if (book.revisions.get(recipe.id) !== suggestion.base_revision) {
-        card.append(element('p', 'The recipe has changed since this was suggested. Accepting it replaces those newer changes.', 'hint warning'));
+        card.append(element('p', 'The recipe has changed since this was suggested. Accepting it replaces those newer changes (the photo stays as it is).', 'hint warning'));
     }
 
     const message = problemMessage();
@@ -87,7 +88,7 @@ function suggestionCard(suggestion, recipe, book, onChanged, { showRecipe = fals
                 await acceptSuggestion(suggestion, revision);
             } catch (error) {
                 if (error.hint !== 'suggestion_outdated') throw error;
-                if (!confirm(`${recipe.title} changed after ${suggestion.author_name} made this suggestion. Accepting it will replace those newer changes with the suggested version. Accept anyway?`)) return;
+                if (!confirm(`${recipe.title} changed after ${suggestion.author_name} made this suggestion. Accepting it will replace those newer changes with the suggested version. The photo stays as it is now. Accept anyway?`)) return;
                 await acceptSuggestion(suggestion, revision, { overNewerChanges: true });
             }
             toast(`Accepted. ${recipe.title} is updated.`);

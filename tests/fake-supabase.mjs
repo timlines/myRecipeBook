@@ -84,8 +84,8 @@ export function fakeSupabase({ recipes = [], categories = ['Breads', 'Desserts']
             const row = fake.find(s.recipe_id);
             if (row.revision !== expected) return refuse(409, 'revision_conflict', { current_revision: row.revision });
             if (!manages(row)) return refuse(403, 'not_steward');
-            if (row.revision !== s.base_revision && !over) return refuse(409, 'suggestion_outdated', { base_revision: s.base_revision, current_revision: row.revision });
-            Object.assign(row, store(s.proposed, row.revision + 1));
+            if (row.revision !== s.base_revision && over !== true) return refuse(409, 'suggestion_outdated', { base_revision: s.base_revision, current_revision: row.revision });
+            Object.assign(row, store({ ...s.proposed, photo: row.photo }, row.revision + 1)); // the photo stays as it is now
             decide(s, 'accepted').accepted_revision = row.revision;
             return reply({ recipe: row, suggestion_id: s.id });
         },

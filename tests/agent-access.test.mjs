@@ -372,3 +372,21 @@ test('The agent can send a suggestion; nothing changes until the steward accepts
     assert.equal(await run(['run', batch({ withdraw: [{ suggestion: 1 }] })]), 0);
     assert.equal(fake.suggestions[0].status, 'withdrawn');
 });
+
+test('Accepting an older suggestion: the preview shows only what changes; the photo stays as it is now (Codex review 3)', async () => {
+    fake.me = { person: 'jess', owner: false, name: 'Jess' };
+    const chili = version('chili');
+    await fake.fetch('https://x.supabase.co/rest/v1/rpc/suggest_change', { method: 'POST', headers: { Authorization: 'Bearer token' },
+        body: JSON.stringify({ id: 'chili', expected_revision: chili, recipe: toRow(recipe('chili', { notes: 'Add cumin.' })) }) });
+    const [s] = fake.suggestions.slice(-1);
+    // Then the photo is replaced on the recipe.
+    Object.assign(fake.find('chili'), { photo: 'upload-new.jpg', revision: chili + 1 });
+    fake.me = { person: 'kaylee', owner: true, name: 'Kaylee (agent)' };
+    output = '';
+    assert.equal(await run(['run', batch({ accept: [{ suggestion: s.id, revision: chili + 1, overNewerChanges: true }] })]), 0);
+    assert.match(output, /ACCEPT SUGGESTIONS[\s\S]*notes:/);
+    assert.doesNotMatch(output, /photo: (replaced|added|removed)/, 'no photo change is shown, because none happens');
+    assert.match(output, /replaces changes made after it \(the photo stays as it is\)/);
+    assert.equal(fake.find('chili').photo, 'upload-new.jpg');
+    assert.equal(fake.find('chili').notes, 'Add cumin.');
+});

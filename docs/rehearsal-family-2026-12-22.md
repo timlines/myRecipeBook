@@ -54,3 +54,17 @@ retry applied. A timed-out prompt applies nothing.)
 
 The migration and undo were sent through the connector with their comments left out; the code was otherwise the
 files on this branch. On live, the files themselves are applied.
+
+## Round 3 (accept keeps the current photo), same day
+
+Same throwaway project. The unchanged undo file, then the round-3 migration (one changed line), both through the
+connector one at a time (the first prompt timed out once; the retry applied; a timed-out prompt applies nothing).
+
+- Codex's photo scenario: Jess suggests notes while chili's photo is `chili.jpg`; Kaylee replaces it with `new.jpg`;
+  Kaylee accepts the older suggestion on purpose: the photo stays `new.jpg`, the notes are Jess's, and history reads
+  "Accepted a suggestion from Jess" with the suggestion's id.
+- An outdated suggestion accepted with `over_newer_changes => NULL` is still refused (`suggestion_outdated`); Kaylee's
+  notes stay.
+- Unchanged: Jess cannot edit chili (`not_steward`) and edits her own recipe; the agent is "Tim (agent)", owner;
+  visitors read "added by" but not steward ids.
+- Security advisor: nothing new (same as rounds 1 and 2, plus the rehearsal's own test helpers in schema `rh`).

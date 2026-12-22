@@ -103,6 +103,14 @@ try {
     forgetBook();
     await go('#/suggestions');
     result.waiting = texts('.suggestions-page .suggestion-recipe');
+    // The photo changes after the suggestion was made: the comparison still shows only the notes (Codex review 3).
+    fake.find('pancakes').photo = 'upload-new.jpg';
+    forgetBook();
+    await go('#/');
+    await go('#/suggestions');
+    document.querySelector('.suggestions-page details')?.setAttribute('open', '');
+    await pause();
+    result.compared = document.querySelector('.suggestions-page .suggested')?.textContent ?? '';
     buttonIn(document.querySelector('.suggestions-page .suggestion'), 'Decline').click();
     await pause(800);
     result.declined = [fake.suggestions[0].status, fake.suggestions[0].decision_note, fake.find('pancakes').notes];
@@ -152,6 +160,8 @@ test("Family: suggest on others' recipes, edit your own; owners accept or declin
     assert.equal(r.pageNotes, 'Use buttermilk.');
     assert.deepEqual(r.earlier, ['Earlier suggestions']);
     assert.deepEqual(r.waiting, ['Pancakes']);
+    assert.match(r.compared, /Notes/);
+    assert.doesNotMatch(r.compared, /Photo/, 'no photo change shown: accepting keeps the photo');
     assert.deepEqual(r.declined, ['declined', 'Not this time', 'Use buttermilk.']);
     assert.match(r.nothingWaiting, /Nothing waiting/);
     assert.deepEqual(r.visitorAsked, []);

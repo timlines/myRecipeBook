@@ -1,10 +1,10 @@
 # Review request: family editing (branch `family-editing`)
 
-**Round 3.** Your round 2 findings are fixed, each with a regression test: see "Codex review 2 (Dec 22): fixed" in
-`docs/rollout-family.md` (photo kept on accept, the backup fails closed and checks suggestions against the history,
-check 42 independent of the fixture, "Added by" in the saved copy). The round 1 fixes and the hosted rehearsal of
-round 2 (`docs/rehearsal-family-2026-12-22.md`) are unchanged; the one-line migration change will be rehearsed
-again after this round. Tests now: `node --test tests/*.test.mjs` 86 pass; `tests/db/run.sh` 60 pass.
+**Round 4 (final check before rollout).** Your round 3 items are fixed: see "Codex review 3" in `docs/rollout-family.md`
+(previews compare with the current photo, the saved-copy builder falls back only for a missing column, test counts
+reconciled). No migration change since round 3. The hosted rehearsal of the round-3 migration passed, including your
+photo scenario (`docs/rehearsal-family-2026-12-22.md`, "Round 3"). Tests now: `node --test tests/*.test.mjs` 87 pass;
+`tests/db/run.sh` 60 pass.
 
 
 You are reviewing a change to a family cookbook (static site on Vercel, Supabase Postgres with RLS). Phase A, which you accepted, made every change go through security-definer functions with revision checks, permanent history, and no deletes. This change adds family editors for Christmas.
@@ -28,6 +28,6 @@ You are reviewing a change to a family cookbook (static site on Vercel, Supabase
 6. **Rollout order** (database before website) and the rollback (website first, then the down file, which keeps all data).
 7. **The website** (`js/book.js`, `js/suggestions.js`, `js/editor.js` suggest mode, `js/nav.js`) and the agent tool (`scripts/recipe-actions.mjs`: suggest, accept, decline, withdraw in batches).
 
-**Tests:** `tests/db/run.sh <seed.sql>` (59 pass), `node --test tests/*.test.mjs` (81 pass). New: `tests/db/database.test.sql` checks 30–40, `tests/db/rollout.test.sh` R6–R7, `tests/family-browser.test.mjs`, agent tests at the end of `tests/agent-access.test.mjs`.
+**Tests:** `tests/db/run.sh <seed.sql>` (60 pass), `node --test tests/*.test.mjs` (87 pass). New: `tests/db/database.test.sql` checks 30–40, `tests/db/rollout.test.sh` R6–R7, `tests/family-browser.test.mjs`, agent tests at the end of `tests/agent-access.test.mjs`.
 
 Answer with: findings ranked by severity (file and line, what goes wrong, a concrete scenario), then ACCEPT or a list of what must change before it ships.

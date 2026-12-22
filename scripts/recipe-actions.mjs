@@ -83,9 +83,10 @@ export async function readCookbook() {
     };
 }
 
-// What a suggestion changes, by field, compared with the recipe as it is now.
+// What a suggestion changes, by field, compared with the recipe as it is now. Accepting keeps the recipe's
+// current photo (suggestions cannot change it), so the comparison does too.
 export function suggestionChanges(suggestion, recipe) {
-    const proposed = toRecipe({ id: suggestion.recipe_id, ...suggestion.proposed });
+    const proposed = toRecipe({ id: suggestion.recipe_id, ...suggestion.proposed, ...(recipe ? { photo: recipe.photo } : {}) });
     return { proposed, changed: recipe ? EDITABLE.filter((field) => !same(proposed[field], recipe[field])) : [] };
 }
 
@@ -244,7 +245,7 @@ export function planBatch(batch, book, photos = new Map()) {
             skipped.push(`${recipe.title}: suggestion ${suggestion} is older than the recipe; accepting would replace newer changes. Add "overNewerChanges": true only if that is wanted.`);
             continue;
         }
-        if (item.base_revision !== revision) notes.push(`${recipe.title}: accepting suggestion ${suggestion} replaces changes made after it`);
+        if (item.base_revision !== revision) notes.push(`${recipe.title}: accepting suggestion ${suggestion} replaces changes made after it (the photo stays as it is)`);
         const { proposed, changed } = suggestionChanges(item, recipe);
         plan.accept.push({ suggestion, revision, overNewerChanges: item.base_revision !== revision, title: recipe.title, author: item.author_name, before: recipe, after: proposed, changed });
     }

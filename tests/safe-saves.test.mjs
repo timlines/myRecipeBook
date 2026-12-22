@@ -158,6 +158,10 @@ test('The saved copy keeps "Added by" names, apart from the recipes (Codex revie
         : fake.fetch(address, options)));
     assert.equal(before.addedBy, undefined);
     assert.deepEqual(before.recipes.map(({ id }) => id).sort(), ['bread', 'pie']);
+    // Any other failure (no permission, the network) stops the build instead of quietly dropping the names.
+    await assert.rejects(buildBundle(async (address, options) => (address.includes('added_by')
+        ? new Response(JSON.stringify({ code: '42501', message: 'permission denied' }), { status: 401 })
+        : fake.fetch(address, options))), /Could not read recipes \(HTTP 401\)/);
     // The site shows the name when it falls back to the saved copy.
     globalThis.fetch = async (address) => (String(address).includes('supabase.co')
         ? Promise.reject(new Error('offline')) : new Response(JSON.stringify(written)));

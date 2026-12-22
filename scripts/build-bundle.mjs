@@ -14,15 +14,21 @@ export async function buildBundle(fetchImpl = fetch) {
     const read = async (query) => {
         // The public key only: no Authorization header, so this is a visitor's view.
         const response = await fetchImpl(`${SUPABASE_URL}/rest/v1/${query}`, { headers: { apikey: SUPABASE_KEY } });
-        if (!response.ok) throw new Error(`Could not read ${query.split('?')[0]} (HTTP ${response.status}).`);
+        if (!response.ok) {
+            const body = await response.json().catch(() => ({}));
+            throw Object.assign(new Error(`Could not read ${query.split('?')[0]} (HTTP ${response.status}).`), { code: body?.code });
+        }
         return response.json();
     };
     const columns = 'id,title,chef,category,yield,photo,source_url,notes,ingredient_groups,instructions,archived_at';
     const [categoryRows, rows] = await Promise.all([
         read('categories?select=name&order=position,name'),
-        // "Added by" names too, once family editing is there (before that the column does not exist).
-        read(`recipes?select=${columns},added_by&archived_at=is.null&order=title`)
-            .catch(() => read(`recipes?select=${columns}&archived_at=is.null&order=title`)),
+        // "Added by" names too, once family editing is there. Only a missing column (before the migration) means
+        // building without them; any other failure stops the build (Codex review 3).
+        read(`recipes?select=${columns},added_by&archived_at=is.null&order=title`).catch((error) => {
+            if (error.code !== '42703') throw error;
+            return read(`recipes?select=${columns}&archived_at=is.null&order=title`);
+        }),
     ]);
     if (rows.some((row) => row.archived_at)) throw new Error('An archived recipe came back. Nothing was written.');
     const categories = categoryRows.map((row) => row.name);

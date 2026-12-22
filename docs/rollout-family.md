@@ -57,7 +57,15 @@ Then, as one approved batch through the connector: an `editors` row per person w
 | LOW-01 database check 42 assumed Pancakes' photo | the check uses whatever photo the fixture has | check 42 |
 | Note: the saved copy dropped "Added by" | `build-bundle.mjs` reads `added_by` (falls back before the migration) and keeps the names in `addedBy`, apart from the recipes; the site uses them offline | safe-saves test |
 
-The migration changed (one line in `accept_suggestion`), so the hosted rehearsal is repeated after Codex round 3.
+The migration changed (one line in `accept_suggestion`); the hosted rehearsal was repeated after Codex round 3 and passed.
+
+## Codex review 3 (Dec 22): ACCEPT for hosted rehearsal; small fixes before rollout
+
+| Finding | Fix | Test |
+|---|---|---|
+| MEDIUM-01 previews (website and agent) showed the old photo as a change | both compare the suggestion with the recipe's current photo, as accepting does; the outdated-accept wording says the photo stays | family browser test (photo changed after the suggestion: no Photo row); agent test (no photo line, photo kept) |
+| LOW-01 saved-copy builder fell back on any error | falls back only for a missing column (42703); anything else stops the build | safe-saves test (401 stops it) |
+| LOW-02 superseded test counts | "Tested" below gives the current totals | |
 
 ## Codex review 1 (Dec 22): fixed
 
@@ -75,7 +83,9 @@ The migration changed (one line in `accept_suggestion`), so the hosted rehearsal
 
 ## Tested (local test database, Dec 22)
 
-- After Codex review 1: database 59 checks (SQL 1–45, rollout R1–R7), website, agent and backup 81 tests.
-- Database: 54 checks, including 11 new ones (30–40): family recipes go live with their author as steward; stewards edit their own and nobody else's; owners edit any; suggestions are refused for visitors and non-editors, cannot be written directly or deleted by anyone; checking a suggestion changes nothing; accepting records the suggestion in history; an older suggestion is refused unless accepted on purpose; the agent has exactly its person's rights; categories are owner-only; undo and redo keep everything.
-- Website and agent: 72 tests, including a browser run of the whole family flow (suggest, see it, accept, decline, visitors never ask for suggestions) and the agent listing, accepting, declining, suggesting and withdrawing through the usual preview and yes.
+Current totals, after Codex review 3: **database 60 checks** (SQL 1–46, concurrency 2, HTTP 6, preflight 2, rollout R1–R7)
+and **website, agent and backup 87 tests**. Earlier rounds had fewer; these replace them.
+
+- Database: family recipes go live with their author as steward; stewards edit their own and nobody else's; owners edit any; suggestions are refused for visitors and non-editors, cannot be written directly or deleted by anyone; checking a suggestion changes nothing; accepting records the suggestion in history and keeps the current photo; an older suggestion is refused unless accepted on purpose (null is not a yes); the agent has exactly its person's rights; categories are owner-only; undo locks family out and keeps everything; redo restores it.
+- Website and agent: a browser run of the whole family flow (suggest, see it, accept, decline, visitors never ask for suggestions, the comparison ignores a photo changed later) and the agent listing, accepting, declining, suggesting and withdrawing through the usual preview and yes.
 - Hosted rehearsal (Dec 22): passed, including undo and redo. See `docs/rehearsal-family-2026-12-22.md`. In the window, Tim must be ready to approve the connector's prompt for steps 1 and any rollback.
