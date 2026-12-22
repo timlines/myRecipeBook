@@ -1799,3 +1799,8 @@ body[data-secret="late-night"] .achievement-greeting {
     font-family: var(--hand);
     font-size: 1rem;
 }
+
+.forgot-password {
+    display: block;
+    margin: 0.75rem 0;
+}

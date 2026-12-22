@@ -55,3 +55,9 @@ test('The surprises file is well formed: secret recipes read like recipes, ids a
 test('The splash shows on only some page loads (splashChance in the file, under half)', () => {
     assert.ok(surprises.splashChance > 0 && surprises.splashChance < 0.5, String(surprises.splashChance));
 });
+
+test('The sign-in page has "Forgot your password?", which emails Tim', async () => {
+    const { readFileSync: read } = await import('node:fs');
+    const source = read(new URL('../js/editor.js', import.meta.url), 'utf8');
+    assert.match(source, /'Forgot your password\?', 'mailto:timlines89@gmail\.com'/);
+});

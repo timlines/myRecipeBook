@@ -52,7 +52,9 @@ export function loginPage(onSignedIn) {
     const password = field('Password', 'input', { type: 'password', autocomplete: 'current-password', required: true });
     const submit = element('button', 'Sign in', 'primary');
     const message = problemMessage();
-    form.append(element('h1', 'Sign in'), email.wrapper, password.wrapper, message, submit, link('Back to recipes', '#'));
+    // No reset emails on the free plan (they only reach the Supabase team), so a forgotten password goes to Tim.
+    const forgot = link('Forgot your password?', 'mailto:timlines89@gmail.com', 'forgot-password');
+    form.append(element('h1', 'Sign in'), email.wrapper, password.wrapper, message, submit, forgot, link('Back to recipes', '#'));
     form.addEventListener('submit', (event) => {
         event.preventDefault();
         attempt(submit, message, async () => {
