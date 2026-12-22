@@ -1493,3 +1493,117 @@ body[data-secret="late-night"] .secret-stamp {
     background: #3b2a21;
     color: #f2c38b;
 }
+
+/* ---------- The Percival Ghost (js/ghost.js): a hidden achievement ---------- */
+.achievement {
+    position: relative;
+    margin: 0 0 1.25rem;
+    padding: 1rem 2.5rem 1.1rem; /* room for the × on both sides, so the text stays centred */
+    border: 1px solid var(--rule);
+    border-radius: 10px;
+    background: var(--card) url("../images/specks.svg");
+    box-shadow: var(--shadow);
+    color: var(--text);
+    text-align: center;
+    animation: achievement-in 0.5s ease-out both;
+}
+
+@keyframes achievement-in {
+    from {
+        opacity: 0;
+        transform: translateY(-8px);
+    }
+}
+
+.achievement h2 {
+    margin: 0.25rem 0 0;
+    color: var(--accent);
+    font-family: var(--hand);
+    font-size: 1.9rem;
+    font-weight: 400;
+}
+
+.achievement p {
+    margin: 0.2rem 0;
+}
+
+.achievement-kicker {
+    color: var(--muted);
+    font-size: 0.8rem;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+}
+
+.achievement-text {
+    color: var(--muted);
+    font-style: italic;
+}
+
+.achievement-greeting {
+    margin-top: 0.6rem !important;
+    padding-top: 0.6rem;
+    border-top: 1px solid var(--rule);
+    color: #9b2c1f;
+    font-family: var(--hand);
+    font-size: 2rem;
+}
+
+.achievement .ghost-picture {
+    width: 4.5rem;
+    height: auto;
+    margin-top: 0.4rem;
+}
+
+.achievement-close {
+    position: absolute;
+    top: 0.25rem;
+    right: 0.25rem;
+    width: 2.75rem;
+    height: 2.75rem;
+    border: 0;
+    background: none;
+    color: var(--muted);
+    font-size: 1.5rem;
+    cursor: pointer;
+}
+
+/* On the cover: peeks out from behind the right edge for a few seconds, then slips back. */
+.cover-ghost {
+    position: absolute;
+    right: 0;
+    bottom: 14%;
+    width: 4.5rem;
+    height: 5.5rem;
+    overflow: hidden;
+    pointer-events: none;
+}
+
+.cover-ghost .ghost-picture {
+    width: 4.5rem;
+    height: auto;
+    transform: translateX(110%) rotate(-8deg);
+    animation: ghost-peek 7s ease-in-out 1.2s both;
+}
+
+@keyframes ghost-peek {
+    15%, 70% {
+        transform: translateX(38%) rotate(-8deg);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .achievement {
+        animation: none;
+    }
+
+    .cover-ghost .ghost-picture {
+        animation: none;
+        transform: translateX(38%) rotate(-8deg); /* simply there, half hidden */
+    }
+}
+
+/* On the two dark secret pages, a brighter red, so "Merry Christmas!" reads clearly. */
+body[data-secret="classified"] .achievement-greeting,
+body[data-secret="late-night"] .achievement-greeting {
+    color: #ff8a7a;
+}

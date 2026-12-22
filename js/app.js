@@ -18,6 +18,7 @@ import { awakeButton, closeDrawer, closeFind, icon, openDrawer, recipeActions, r
 import { removeCover, showCover } from './cover.js';
 import { settingsPage } from './settings.js';
 import { findSecret, loadSurprises, splashLine } from './surprises.js';
+import { achievementCard, recordSecret } from './ghost.js';
 import { isSignedIn } from './supabase.js';
 import { keepAwakeOnRecipe, stopKeepingAwake } from './wake-lock.js';
 
@@ -335,10 +336,13 @@ async function showCurrentPage() {
             container.replaceChildren(settingsPage(book, showCurrentPage));
             document.title = `Settings | ${SITE_NAME}`;
         } else if (route.startsWith('/secret/')) {
-            const secret = (await loadSurprises()).secrets.find((item) => item.id === route.slice('/secret/'.length));
+            const { secrets } = await loadSurprises();
+            const secret = secrets.find((item) => item.id === route.slice('/secret/'.length));
             if (thisVisit !== visit) return;
             if (!secret) throw new Error('There is no page here.');
             renderRecipe({ ingredientGroups: [], instructions: [], ...secret }, book, { secret: true });
+            // The last of the set unlocks the Percival Ghost: a card at the top of this page, once.
+            if (recordSecret(secret.id, secrets.map((item) => item.id))) container.prepend(achievementCard());
         } else if (route.startsWith('/')) renderEditorPage(route, book);
         else renderRecipe(findRecipe(book, route), book);
         window.scrollTo(0, 0);

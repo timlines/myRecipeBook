@@ -3,6 +3,7 @@
 // Shown once per visit (coming back home from a recipe goes straight to the recipes).
 // With Reduce Motion on, the cover is an ordinary first screen that scrolls away, with no turning.
 import { button, element } from './dom.js';
+import { coverGhost } from './ghost.js';
 import { icon } from './nav.js';
 
 let shown = false; // once per page load
@@ -34,6 +35,8 @@ export function showCover(page, onSearch) {
     const hint = button(undefined, 'cover-hint', open);
     hint.append(element('span', 'Scroll to open'), icon('down'));
     front.append(label, search, hint);
+    const ghost = coverGhost(); // only for someone who found every secret recipe, now and then
+    if (ghost) front.append(ghost);
     const inside = element('div', undefined, 'cover-inside'); // the endpaper, seen as the cover swings past halfway
     inside.setAttribute('aria-hidden', 'true');
     book.append(front, inside);
