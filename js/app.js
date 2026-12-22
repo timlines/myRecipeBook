@@ -11,7 +11,7 @@ import { forgetBook, loadBook, photoSource } from './book.js';
 import { button, element, link } from './dom.js';
 import { loginPage, recipeForm } from './editor.js';
 import { managePage } from './manage.js';
-import { formatIngredient } from './measurements.js';
+import { BATCH_CHOICES, batchLabel, scaledIngredient, scaledYield } from './scale.js';
 import { findRecipes } from './search.js';
 import { awakeButton, closeDrawer, closeFind, icon, openDrawer, recipeActions, rememberRecent } from './nav.js';
 import { settingsPage } from './settings.js';
@@ -156,15 +156,49 @@ function renderGallery(book) {
     container.replaceChildren(element('h1', 'Recipes', 'visually-hidden'), savedCopyNotice(book), box, message, sections);
 }
 
-function ingredientSection(groups) {
-    const section = element('section');
-    section.append(element('h2', 'Ingredients'));
-    for (const group of groups) {
-        if (group.name) section.append(element('h3', group.name));
-        const list = element('ul', undefined, 'ingredients');
-        list.append(...group.ingredients.map((ingredient) => element('li', formatIngredient(ingredient))));
-        section.append(list);
+// Batch size: ½×, 1×, 2×, 3× or any other number. View only, and back to 1× each time a recipe opens.
+function batchControl(onChange) {
+    const box = element('div', undefined, 'batch');
+    box.setAttribute('role', 'group');
+    box.setAttribute('aria-label', 'Batch size');
+    box.append(element('span', 'Batch', 'batch-label'));
+    const other = element('input', undefined, 'batch-other');
+    Object.assign(other, { type: 'number', min: '0.25', max: '20', step: '0.25', inputMode: 'decimal', placeholder: 'other' });
+    other.setAttribute('aria-label', 'Other batch size, for example 1.5');
+    const choices = BATCH_CHOICES.map((factor) => {
+        const choice = button(batchLabel(factor), 'batch-choice', () => { other.value = ''; pick(factor); });
+        choice.dataset.factor = factor;
+        return choice;
+    });
+    function pick(factor) {
+        for (const choice of choices) choice.setAttribute('aria-pressed', String(Number(choice.dataset.factor) === factor));
+        other.classList.toggle('chosen', !BATCH_CHOICES.includes(factor));
+        onChange(factor);
     }
+    other.addEventListener('input', () => {
+        const factor = Number(other.value);
+        if (factor >= 0.25 && factor <= 20) pick(factor);
+        else if (!other.value) pick(1);
+    });
+    box.append(...choices, other);
+    pick(1);
+    return box;
+}
+
+function ingredientSection(groups, onBatch) {
+    const section = element('section');
+    const lists = element('div');
+    function show(factor) {
+        lists.replaceChildren();
+        for (const group of groups) {
+            if (group.name) lists.append(element('h3', group.name));
+            const list = element('ul', undefined, 'ingredients');
+            list.append(...group.ingredients.map((ingredient) => element('li', scaledIngredient(ingredient, factor))));
+            lists.append(list);
+        }
+        onBatch(factor);
+    }
+    section.append(element('h2', 'Ingredients'), batchControl(show), lists);
     return section;
 }
 
@@ -173,7 +207,8 @@ function renderRecipe(recipe, book) {
     const header = element('header', undefined, 'recipe-header');
     header.append(element('h1', recipe.title));
     if (recipe.chef) header.append(element('p', `By ${recipe.chef}`, 'chef'));
-    if (recipe.yield) header.append(element('p', `Yield: ${recipe.yield}`, 'yield'));
+    const yieldLine = element('p', undefined, 'yield');
+    if (recipe.yield) header.append(yieldLine);
 
     const article = element('article', undefined, 'recipe');
     article.append(header);
@@ -190,7 +225,9 @@ function renderRecipe(recipe, book) {
     const stepList = element('ol', undefined, 'steps');
     stepList.append(...recipe.instructions.map((step) => element('li', step)));
     instructions.append(element('h2', 'Instructions'), recipe.instructions.length ? stepList : element('p', 'No directions yet.'));
-    article.append(ingredientSection(recipe.ingredientGroups), instructions);
+    article.append(ingredientSection(recipe.ingredientGroups, (factor) => {
+        yieldLine.textContent = `Yield: ${scaledYield(recipe.yield, factor)}${factor === 1 ? '' : ` (${batchLabel(factor)} batch)`}`;
+    }), instructions);
 
     if (recipe.notes) {
         const notes = element('section');

@@ -38,6 +38,7 @@ Each ingredient has an `amount`, a `unit` and a `name`. All three are text in qu
 
 - **Amounts:** copy them as written. Whole numbers, fractions, mixed numbers, ranges, and decimals all work, but never turn one into another.
 - **Amounts in words:** for something like "a handful of parsley", leave `amount` and `unit` empty and put the whole phrase in `name`.
+- **About amounts:** `~` before an amount (`"~1"` tsp salt) marks it as approximate, such as a "to taste" amount the family agreed on. It shows as "~1 tsp" and scales with the batch size like any other amount. Only add one when the cook gives the amount; never guess one.
 - **Units:** always singular. The app adds the "s".
 - **Usual units:** tsp, tbsp, fl oz, oz, lb, g, kg, ml, l, cup, pint, quart, gallon, stick, can, jar, package, box, bag, clove, slice, piece, bunch, stalk, sprig, head, pinch, dash. Others work but get a note during import.
 - **Handwritten T and t:** a capital T is usually a tablespoon and a lowercase t a teaspoon. If you can't tell which it is, add it to `needsReview`.

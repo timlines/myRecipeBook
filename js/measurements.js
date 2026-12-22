@@ -30,21 +30,25 @@ function parseNumber(text) {
 }
 
 // Splits an amount into one number, or two for a range such as "2-3". Returns null if unreadable.
+// A leading "~" marks an approximate amount ("~1" tsp salt, for "to taste"): parts.approximate is then true.
 export function parseAmount(amount) {
+    const approximate = /^\s*~/.test(amount);
     const parts = amount
+        .replace(/^\s*~\s*/, '')
         .replace(SYMBOLS, (_, symbol) => ` ${SYMBOL_TO_FRACTION[symbol]}`)
         .trim()
         .split(/\s*[-–]\s*/)
         .map((text) => ({ text, value: parseNumber(text) }));
     if (parts.length > 2 || parts.some((part) => part.value === null)) return null;
     if (parts.length === 2 && parts[0].value >= parts[1].value) return null;
+    parts.approximate = approximate;
     return parts;
 }
 
 export function formatAmount(amount) {
     const parts = parseAmount(amount);
     if (!parts) return amount; // show unexpected text as written rather than hide it
-    return parts
+    return (parts.approximate ? '~' : '') + parts
         .map(({ text }) => text.replace(/ ?\b(\d+\/\d+)$/, (original, fraction) => FRACTION_SYMBOLS[fraction] ?? original))
         .join('–');
 }

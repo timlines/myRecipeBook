@@ -1052,3 +1052,62 @@ mark.found.current {
         font-size: 0.85rem;
     }
 }
+
+/* ---------- Batch size ---------- */
+
+.batch {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.3rem;
+    margin: -0.25rem 0 0.75rem;
+}
+
+.batch-label {
+    margin-right: 0.2rem;
+    color: var(--muted);
+    font-size: 0.95rem;
+}
+
+.batch-choice,
+.batch-other {
+    min-width: 2.6rem;
+    min-height: 2.6rem;
+    padding: 0 0.45rem;
+    border: 1px solid var(--rule);
+    border-radius: 1.3rem;
+    background: var(--card);
+    color: var(--text);
+    font: inherit;
+    font-size: 1rem;
+}
+
+.batch-choice {
+    cursor: pointer;
+}
+
+.batch-choice[aria-pressed="true"],
+.batch-other.chosen {
+    border-color: var(--accent);
+    background: var(--accent);
+    color: var(--card);
+}
+
+.batch-other {
+    width: 3.9rem;
+    text-align: center;
+}
+
+.batch-other.chosen::placeholder {
+    color: var(--card);
+}
+
+@media (max-width: 26rem) {
+    .batch-label {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+    }
+}
