@@ -72,6 +72,27 @@ img {
     justify-content: flex-end;
 }
 
+/* ☰ and … float in the top corners and stay on screen while the page scrolls, like the Claude app.
+   Their grid cells stay empty, so the title label keeps its place in the middle. */
+#menu-button,
+.page-actions {
+    position: fixed;
+    top: calc(0.9rem + env(safe-area-inset-top));
+    z-index: 12;
+}
+
+#menu-button {
+    left: max(0.75rem, calc((100vw - 68rem) / 2 + 0.75rem));
+}
+
+.page-actions {
+    right: max(0.75rem, calc((100vw - 68rem) / 2 + 0.75rem));
+}
+
+.top-bar .site-header {
+    grid-column: 2;
+}
+
 /* A paper label set into the cover. */
 .site-header {
     width: fit-content;
@@ -650,8 +671,10 @@ button:focus-visible,
 }
 
 .drawer-title {
+    display: block;
     color: var(--ink);
     font-size: 2rem;
+    text-decoration: none;
 }
 
 .drawer-subtitle {
@@ -743,7 +766,7 @@ button:focus-visible,
 
 .actions-menu {
     position: absolute;
-    top: 4.5rem;
+    top: calc(4.5rem + env(safe-area-inset-top));
     right: max(0.75rem, calc((100vw - 68rem) / 2 + 0.75rem));
     width: min(18rem, calc(100vw - 1.5rem));
     padding: 0.4rem 0;

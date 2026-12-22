@@ -41,6 +41,7 @@ try {
     result.emptyNote = texts('.drawer-empty').join();
     result.drawerRows = texts('.drawer .menu-row');
     result.newButton = Boolean(document.querySelector('.drawer-bottom a[href="#/new"]'));
+    result.drawerTitleHref = document.querySelector('.drawer-title')?.getAttribute('href');
     const search = document.querySelector('.drawer-search');
     type(search, 'pie');
     result.matches = texts('.drawer .drawer-list a');
@@ -51,6 +52,14 @@ try {
     // A recipe: the … menu, recent, pin, find, screen awake.
     await go('#cloud-biscuits');
     result.backLink = Boolean(document.querySelector('.back-link'));
+    // ☰ and … stay on screen after scrolling down a long page.
+    document.body.style.minHeight = '4000px';
+    window.scrollTo(0, 2000);
+    await pause(100);
+    const inView = (node) => { const box = node.getBoundingClientRect(); return box.top >= 0 && box.bottom <= innerHeight; };
+    result.buttonsAfterScroll = [inView(document.getElementById('menu-button')), inView(document.getElementById('page-actions-button'))];
+    window.scrollTo(0, 0);
+    document.body.style.minHeight = '';
     result.lockAfterOpen = [...lockLog];
     result.awakeNote = document.querySelector('.awake-note').textContent;
     const more = document.getElementById('page-actions-button');
@@ -123,7 +132,9 @@ run('Navigation for a family visitor: ☰ drawer, … actions, find, pins, recen
     assert.equal(r.newButton, false);
     assert.deepEqual(r.matches, ['Apple Pie']);
     assert.equal(r.drawerClosed, true);
+    assert.equal(r.drawerTitleHref, '#');
     assert.equal(r.backLink, false);
+    assert.deepEqual(r.buttonsAfterScroll, [true, true]);
     assert.deepEqual(r.lockAfterOpen, ['requested']);
     assert.match(r.awakeNote, /Screen stays on/);
     assert.deepEqual(r.actions, ['Pin', 'Find in recipe', 'Share', 'Keep screen awake: On']);

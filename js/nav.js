@@ -114,7 +114,8 @@ export function openDrawer(book) {
     panel.id = 'drawer';
     panel.setAttribute('aria-label', 'Cookbook');
     const heading = element('div', undefined, 'drawer-heading');
-    heading.append(element('p', "Kaylee's Recipes", 'drawer-title'), element('p', 'A Cooking Journal', 'drawer-subtitle'));
+    // The title goes home, like the one on the page.
+    heading.append(link("Kaylee's Recipes", '#', 'drawer-title'), element('p', 'A Cooking Journal', 'drawer-subtitle'));
 
     const body = element('div', undefined, 'drawer-body');
     const browse = element('div');
