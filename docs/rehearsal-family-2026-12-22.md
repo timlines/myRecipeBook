@@ -26,3 +26,31 @@ M1–M4, then a Kaylee edit and an agent edit, so it matched live before the win
 1. The Supabase connector asks Tim to approve a migration with `drop`/`revoke` lines, and times out after 2 minutes. Tim must be at his phone or computer for steps 1 and any rollback.
 2. Run migrations one at a time: two at once can get the same version number and one fails (it fails cleanly; retry).
 3. Not a product issue, noted so nobody repeats it: in a SQL test helper, a parameter named like a column (`notes`) silently means the column.
+
+## Round 2 (Codex review 1 fixes), same day
+
+Same throwaway project. The round-1 undo file took it back to the live state (Phase A, with the round-1 data
+kept: 4 suggestions, 1 steward, no "added by"). Then the corrected migration, the corrected undo, and the migration
+again, all through the connector, one at a time. (The connector's approval prompt timed out once on the undo; the
+retry applied. A timed-out prompt applies nothing.)
+
+| Step | Result |
+|---|---|
+| Migration (round 2) | Applied in one go over the existing data. |
+| Checks, as each person | All as designed (below). |
+| Undo (round-2 rollback file) | Jess refused (`not_editor`) for her own recipe and for adding one; suggestions hidden; Kaylee and the agent still edit; visitors still cannot read steward ids. Kept: 3 stewards, "added by" names, 6 suggestions. |
+| Redo (migration again) | Jess edits her own recipe again, still refused on chili (`not_steward`); the 6 suggestions visible again; agent "Tim (agent)", owner. |
+
+**Checks (hosted), one per Codex finding:**
+- HIGH-01: an outdated suggestion accepted with `over_newer_changes => NULL` is refused (`suggestion_outdated`), and so is leaving it out; Kaylee's newer notes stay. Accepting with `true` works and history reads "Accepted a suggestion from Jess" with the suggestion's id.
+- HIGH-02: Kaylee saved the same change a suggestion proposed, accepted the suggestion (no new revision), then created another recipe in the same transaction: the new recipe's history has no suggestion id and no note.
+- HIGH-03: suggesting a new photo is refused (`suggestion_photo`); a suggestion that leaves the photo out keeps the current one.
+- MEDIUM-01: Jess's new recipe: steward Jess, "Added by Jess", her "Recipe from: Grandma" kept separately (in every version).
+- MEDIUM-03: the people list for backups: Jess refused (`not_owner`), Kaylee and the agent read all 5.
+- MEDIUM-04: visitors can read `added_by` but not `steward_id` (permission denied), nor suggestions.
+- MEDIUM-05: covered by the undo row above.
+- Unchanged: Jess cannot edit chili; the agent edits Jess's recipe.
+- Security advisor: nothing new. Same as round 1 (the save and suggestion functions are callable by signed-in users by design; "leaked password protection" is a project setting), plus the rehearsal's own test helpers in schema `rh`, which exist only on the throwaway project.
+
+The migration and undo were sent through the connector with their comments left out; the code was otherwise the
+files on this branch. On live, the files themselves are applied.
