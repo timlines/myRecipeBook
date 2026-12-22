@@ -911,3 +911,233 @@ do $$ begin
     perform pg_temp.ok(53, 'a declined photo is never published and stays private to its uploader, steward and owners');
 end $$;
 rollback;
+
+-- ---------- Photo removal (docs/photo-removal.md) ----------
+-- Helpers: a removal of the named files, and how many rows a delete as the current person removed.
+create function pg_temp.removal(files text[], kind text default 'cleanup', reason text default 'tidying up') returns bigint language sql as $$
+    select (public.prepare_photo_removal((select jsonb_agg(jsonb_build_object('bucket_id', case when f like 'upload-%' or f like 'pub-%' then 'recipe-photos' else 'suggested-photos' end, 'name', f)) from unnest(files) f), kind, reason) ->> 'id')::bigint
+$$;
+create function pg_temp.remove(file text) returns int language plpgsql as $$
+declare n int;
+begin
+    with d as (delete from storage.objects where name = file returning 1) select count(*) into n from d;
+    return n;
+end $$;
+create function pg_temp.pancakes_with(photo text) returns jsonb language sql as $$
+    select jsonb_build_object('title', 'Pancakes', 'category', 'Breakfast', 'photo', photo, 'ingredient_groups', '[]'::jsonb, 'instructions', '[]'::jsonb)
+$$;
+grant execute on all functions in schema pg_temp to public;
+
+-- ---------- 54. Only owners remove photos; an agent prepares but never approves; nobody edits the records ----------
+begin;
+select pg_temp.upload('pub-unused.jpg', 'recipe-photos', 100, '"u"');
+select pg_temp.as_user('family');
+set local role authenticated;
+select pg_temp.expect_error($$select public.photo_inventory()$$, 'not_owner');
+select pg_temp.expect_error($$select pg_temp.removal(array['pub-unused.jpg'])$$, 'not_owner');
+do $$ begin
+    if pg_temp.remove('pub-unused.jpg') <> 0 then raise exception 'FAIL 54: a family editor removed a photo'; end if;
+    if exists (select 1 from public.photo_removals) then raise exception 'FAIL 54: family editor reads removals'; end if;
+end $$;
+reset role;
+select pg_temp.as_user('agent');
+set local role authenticated;
+create temp table batch as select pg_temp.removal(array['pub-unused.jpg']) as id;
+select pg_temp.expect_error($$select public.approve_photo_removal((select id from batch), 1)$$, 'owner_must_approve');
+do $$ begin
+    if pg_temp.remove('pub-unused.jpg') <> 0 then raise exception 'FAIL 54: the agent removed an unapproved photo'; end if;
+end $$;
+select pg_temp.expect_error($$update public.photo_removals set status = 'approved'$$, '42501');
+select pg_temp.expect_error($$insert into public.removed_photos (bucket_id, name, removal_id) values ('recipe-photos', 'x', 1)$$, '42501');
+reset role;
+select pg_temp.as_user('editor');  -- an editor who is not an owner (and a steward of nothing)
+set local role authenticated;
+select pg_temp.expect_error($$select public.approve_photo_removal((select id from batch), 1)$$, 'owner_must_approve');
+reset role;
+set local role anon;
+select pg_temp.expect_error($$select public.photo_inventory()$$, '42501');
+do $$ begin if pg_temp.remove('pub-unused.jpg') <> 0 then raise exception 'FAIL 54: a visitor removed a photo'; end if; end $$;
+reset role;
+-- Not even the database owner (or the secret key) can remove a photo outside an approved removal, or edit the records.
+select pg_temp.expect_error($$delete from storage.objects where name = 'pub-unused.jpg'$$, 'never_deleted');
+select pg_temp.expect_error($$delete from public.photo_removals$$, 'never_deleted');
+select pg_temp.expect_error($$truncate public.photo_removal_items$$, 'never_deleted');
+set local role service_role;
+select pg_temp.expect_error($$delete from storage.objects where name = 'pub-unused.jpg'$$, 'never_deleted');
+reset role;
+select pg_temp.ok(54, 'only a signed-in owner approves removals; editors, stewards, visitors, the agent and the secret key cannot remove photos; records are permanent');
+rollback;
+
+-- ---------- 55. Cleanup refuses photos that recipes, archived recipes, history or open suggestions use ----------
+begin;
+select pg_temp.upload(f, 'recipe-photos', 100, '"' || f || '"') from unnest(array['pub-live.jpg', 'pub-old.jpg', 'pub-archived.jpg', 'pub-dup.jpg', 'pub-unused.jpg']) f;
+select pg_temp.upload('pub-copy.jpg', 'recipe-photos', 100, '"pub-dup.jpg"');  -- the same file twice
+select pg_temp.as_user('owner');
+set local role authenticated;
+select public.save_recipe('pancakes', 1, pg_temp.pancakes_with('pub-old.jpg'));
+select public.save_recipe('pancakes', 2, pg_temp.pancakes_with('pub-live.jpg'));  -- pub-old.jpg is now only in history
+select public.create_recipe('{"id":"waffles","title":"Waffles","category":"Breakfast","photo":"pub-archived.jpg","ingredient_groups":[],"instructions":[]}');
+select public.archive_recipe('waffles', 1);
+reset role;
+select pg_temp.as_user('family');
+set local role authenticated;
+select pg_temp.upload(:'jessfile', 'suggested-photos', 2048, '"jess"');
+select public.suggest_change('pancakes', 3, pg_temp.pancakes_with('pub-live.jpg') || jsonb_build_object('photo', :'jessfile'::text));
+select pg_temp.upload('00000000-0000-0000-0000-00000000000e/55555555-5555-5555-5555-555555555555.jpg', 'suggested-photos', 10, '"lost"'); -- never suggested
+reset role;
+select pg_temp.as_user('owner');
+set local role authenticated;
+select pg_temp.expect_error(format($$select pg_temp.removal(array[%L])$$, f), 'photo_in_use')
+from unnest(array['pub-live.jpg', 'pub-old.jpg', 'pub-archived.jpg', :'jessfile']) f;
+do $$
+declare labels jsonb;
+begin
+    select jsonb_object_agg(name, to_jsonb(i.labels)) into labels from public.photo_inventory() i;
+    if labels -> 'pub-unused.jpg' <> '["unused"]' or labels -> 'pub-live.jpg' <> '["in use"]' or labels -> 'pub-old.jpg' <> '["in use"]'
+       or labels -> 'pub-dup.jpg' <> '["unused", "duplicate"]'
+       or labels -> '00000000-0000-0000-0000-00000000000e/55555555-5555-5555-5555-555555555555.jpg' <> '["abandoned upload"]'
+       or labels -> '00000000-0000-0000-0000-00000000000e/11111111-1111-1111-1111-111111111111.jpg' <> '["in use"]' then
+        raise exception 'FAIL 55: labels %', labels;
+    end if;
+    if not (select uses @> '{"versions":[{"recipe_id":"pancakes","revision":2}]}' from public.photo_inventory() where name = 'pub-old.jpg') then
+        raise exception 'FAIL 55: history use not shown';
+    end if;
+end $$;
+-- Once declined, the suggestion is kept but its photo can be cleaned up.
+select public.decline_suggestion((select max(id) from public.suggestions), 'keep the old one');
+select pg_temp.removal(array[:'jessfile', 'pub-unused.jpg', '00000000-0000-0000-0000-00000000000e/55555555-5555-5555-5555-555555555555.jpg']);
+select pg_temp.ok(55, 'cleanup refuses photos used by live or archived recipes, history or open suggestions; labels unused, duplicates, abandoned uploads; a declined photo can go');
+rollback;
+
+-- ---------- 56, 57. One approval removes exactly the batch; records who, when, why; recipes and history untouched ----------
+begin;
+select pg_temp.upload(f, 'recipe-photos', 100, '"x"') from unnest(array['pub-a.jpg', 'pub-b.jpg', 'pub-keep.jpg']) f;
+select pg_temp.as_user('agent');
+set local role authenticated;
+create temp table batch as select pg_temp.removal(array['pub-a.jpg', 'pub-b.jpg'], 'cleanup', 'test shots from the first day') as id;
+reset role;
+select pg_temp.as_user('owner');
+set local role authenticated;
+select pg_temp.expect_error($$select public.approve_photo_removal((select id from batch), 3)$$, 'removal_changed'); -- not what was shown
+select public.approve_photo_removal((select id from batch), 2);
+create temp table history_before as select * from public.recipe_versions;
+do $$ begin
+    if pg_temp.remove('pub-keep.jpg') <> 0 then raise exception 'FAIL 56: removed a photo outside the batch'; end if;
+    if pg_temp.remove('pub-a.jpg') <> 1 then raise exception 'FAIL 56: approved photo not removed'; end if;
+end $$;
+-- Partly done: the report says so, and the rest can still be removed.
+do $$
+declare r jsonb := public.finish_photo_removal((select id from batch));
+begin
+    if r -> 'removed' <> '["pub-a.jpg"]' or r -> 'waiting' <> '["pub-b.jpg"]' or r ->> 'status' <> 'approved' then raise exception 'FAIL 57: %', r; end if;
+    if pg_temp.remove('pub-b.jpg') <> 1 then raise exception 'FAIL 57: rest not removed'; end if;
+    r := public.finish_photo_removal((select id from batch));
+    if r -> 'removed' <> '["pub-a.jpg", "pub-b.jpg"]' or r ->> 'status' <> 'finished' then raise exception 'FAIL 57: %', r; end if;
+end $$;
+do $$ begin
+    if not exists (select 1 from public.photo_removals where id = (select id from batch) and prepared_by_name = 'Kaylee (agent)'
+                   and approved_by_name = 'Kaylee' and approved_at is not null and reason = 'test shots from the first day') then
+        raise exception 'FAIL 56: who and why not recorded';
+    end if;
+    if (select count(*) from public.photo_removal_items where removal_id = (select id from batch) and status = 'removed'
+        and removed_by = '00000000-0000-0000-0000-00000000000c' and removed_at is not null) <> 2 then raise exception 'FAIL 56: files not recorded'; end if;
+    if (select count(*) from public.removed_photos) <> 2 then raise exception 'FAIL 56: removed names'; end if;
+    if exists (select * from public.recipe_versions except select * from history_before) then raise exception 'FAIL 56: history changed'; end if;
+end $$;
+-- A finished batch cannot be used again.
+select pg_temp.upload('pub-a.jpg', 'recipe-photos', 100, '"x"');
+do $$ begin if pg_temp.remove('pub-a.jpg') <> 0 then raise exception 'FAIL 56: a finished approval was reused'; end if; end $$;
+select pg_temp.ok(56, 'one owner approval removes exactly the listed files; prepared by the agent, approved by the owner, reason and time kept; history untouched');
+select pg_temp.ok(57, 'a partly finished removal reports what was removed and can be finished later');
+rollback;
+
+-- ---------- 58. Rechecked at the moment of removal: in use again, changed, or approval run out ----------
+begin;
+select pg_temp.upload(f, 'recipe-photos', 100, '"x"') from unnest(array['pub-a.jpg', 'pub-b.jpg', 'pub-c.jpg']) f;
+select pg_temp.as_user('owner');
+set local role authenticated;
+create temp table batch as select pg_temp.removal(array['pub-a.jpg', 'pub-b.jpg', 'pub-c.jpg']) as id;
+-- Used between preparing and approving: approval refused.
+select public.save_recipe('pancakes', 1, pg_temp.pancakes_with('pub-a.jpg'));
+select pg_temp.expect_error($$select public.approve_photo_removal((select id from batch), 3)$$, 'photo_in_use');
+select public.save_recipe('pancakes', 2, pg_temp.pancakes_with(''));
+select pg_temp.expect_error($$select public.approve_photo_removal((select id from batch), 3)$$, 'photo_in_use'); -- still in history
+reset role;
+select pg_temp.as_user('owner');
+set local role authenticated;
+create temp table batch2 as select pg_temp.removal(array['pub-b.jpg', 'pub-c.jpg']) as id;
+select public.approve_photo_removal((select id from batch2), 2);
+-- Approved: nothing can start using these photos.
+select pg_temp.expect_error($$select public.save_recipe('pancakes', 3, pg_temp.pancakes_with('pub-b.jpg'))$$, 'photo_being_removed');
+reset role;
+-- A different file under the same name is not removed.
+update storage.objects set metadata = '{"size": 100, "eTag": "\"other\""}' where name = 'pub-c.jpg';
+select pg_temp.as_user('owner');
+set local role authenticated;
+do $$ begin if pg_temp.remove('pub-c.jpg') <> 0 then raise exception 'FAIL 58: a changed file was removed'; end if; end $$;
+reset role;
+update public.photo_removals set expires_at = now() - interval '1 minute' where id = (select id from batch2);
+select pg_temp.as_user('owner');
+set local role authenticated;
+do $$
+declare r jsonb;
+begin
+    if pg_temp.remove('pub-b.jpg') <> 0 then raise exception 'FAIL 58: removed after the approval ran out'; end if;
+    r := public.finish_photo_removal((select id from batch2));
+    if r ->> 'status' <> 'finished' or jsonb_array_length(r -> 'not_removed') <> 2 then raise exception 'FAIL 58: %', r; end if;
+end $$;
+select public.save_recipe('pancakes', 3, pg_temp.pancakes_with('pub-b.jpg'));  -- free to use again
+select pg_temp.ok(58, 'references, the file itself and the approval are checked again at removal; an approved photo cannot be newly used');
+rollback;
+
+-- ---------- 59. Privacy removal: removes a photo recipes use, history untouched, the site shows a placeholder ----------
+begin;
+select pg_temp.upload('pub-me.jpg', 'recipe-photos', 100, '"me"');
+select pg_temp.as_user('owner');
+set local role authenticated;
+select public.save_recipe('pancakes', 1, pg_temp.pancakes_with('pub-me.jpg'));
+select pg_temp.expect_error($$select pg_temp.removal(array['pub-me.jpg'], 'privacy', 'oops')$$, 'removal_reason');  -- a real reason is needed
+select pg_temp.expect_error($$select pg_temp.removal(array['pub-me.jpg'], 'cleanup', 'oops')$$, 'photo_in_use');
+create temp table batch as select pg_temp.removal(array['pub-me.jpg'], 'privacy', 'Photo of the kids uploaded by mistake') as id;
+select public.approve_photo_removal((select id from batch), 1);
+create temp table history_before as select * from public.recipe_versions;
+do $$ begin if pg_temp.remove('pub-me.jpg') <> 1 then raise exception 'FAIL 59: not removed'; end if; end $$;
+do $$ begin
+    if (select photo from public.recipes where id = 'pancakes') <> 'pub-me.jpg' then raise exception 'FAIL 59: recipe rewritten'; end if;
+    if exists (select * from public.recipe_versions except select * from history_before) or exists (select * from history_before except select * from public.recipe_versions) then
+        raise exception 'FAIL 59: history changed';
+    end if;
+end $$;
+-- The recipe can still be edited, keeping its (removed) photo.
+select public.save_recipe('pancakes', 2, pg_temp.pancakes_with('pub-me.jpg') || '{"notes":"still editable"}');
+reset role;
+set local role anon;
+do $$ begin
+    if not exists (select 1 from public.removed_photos where name = 'pub-me.jpg') then raise exception 'FAIL 59: visitors cannot see it is removed'; end if;
+end $$;
+select pg_temp.expect_error($$select reason from public.photo_removals$$, '42501');
+reset role;
+select pg_temp.ok(59, 'privacy removal needs a reason, removes a photo in use, keeps recipes and history as they were, and lists the name for a placeholder');
+rollback;
+
+-- ---------- 60. Cancelling; stewards cannot remove photos on their own recipes ----------
+begin;
+select pg_temp.upload('pub-mine.jpg', 'recipe-photos', 100, '"m"');
+select pg_temp.as_user('family');
+set local role authenticated;
+select public.create_recipe('{"id":"jess-pie","title":"Jess Pie","category":"Desserts","photo":"pub-mine.jpg","ingredient_groups":[],"instructions":[]}');
+select pg_temp.expect_error($$select pg_temp.removal(array['pub-mine.jpg'], 'privacy', 'my own photo, please remove')$$, 'not_owner');
+do $$ begin if pg_temp.remove('pub-mine.jpg') <> 0 then raise exception 'FAIL 60: a steward removed a photo'; end if; end $$;
+reset role;
+select pg_temp.as_user('owner');
+set local role authenticated;
+create temp table batch as select pg_temp.removal(array['pub-mine.jpg'], 'privacy', 'Jess asked for her photo to go') as id;
+select public.approve_photo_removal((select id from batch), 1);
+select public.cancel_photo_removal((select id from batch));
+do $$ begin
+    if pg_temp.remove('pub-mine.jpg') <> 0 then raise exception 'FAIL 60: removed after cancelling'; end if;
+    if (select status from public.photo_removal_items where removal_id = (select id from batch)) <> 'cancelled' then raise exception 'FAIL 60'; end if;
+end $$;
+select pg_temp.expect_error($$select public.cancel_photo_removal((select id from batch))$$, 'removal_not_open');
+select pg_temp.ok(60, 'stewards cannot remove photos, even their own; a cancelled removal removes nothing');
+rollback;

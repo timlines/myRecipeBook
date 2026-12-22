@@ -73,7 +73,7 @@ echo "ok R5 with two accounts that cannot delete, no one is guessed to be the ag
 # ---------- Family roles (20261223090000): undo keeps every suggestion and name; applying again picks them up ----------
 FAM=20261223090000_family_roles_and_suggestions
 JESS=00000000-0000-0000-0000-0000000000a4
-"$here/reset.sh" "${1:-}"
+STOP_BEFORE=20261224090000 "$here/reset.sh" "${1:-}"
 $PSQL -c "insert into auth.users (id) values ('$TIM'), ('$JESS');
           insert into public.editors (user_id, is_owner, display_name) values ('$TIM', true, 'Tim'), ('$JESS', false, 'Jess');
           insert into public.recipes (id, title, category, ingredient_groups, instructions)
@@ -98,7 +98,7 @@ echo "ok R7 applying family roles again brings the kept suggestion back and the 
 # ---------- Suggested photos (20261224090000): undo keeps every file and suggestion; applying again restores access ----------
 PHO=20261224090000_suggested_photos
 FILE="$JESS/11111111-1111-1111-1111-111111111111.jpg"
-"$here/reset.sh" "${1:-}"
+STOP_BEFORE=20261226090000 "$here/reset.sh" "${1:-}"
 $PSQL -c "insert into auth.users (id) values ('$TIM'), ('$JESS');
           insert into public.editors (user_id, is_owner, display_name) values ('$TIM', true, 'Tim'), ('$JESS', false, 'Jess');
           insert into public.recipes (id, title, category, ingredient_groups, instructions)
@@ -116,3 +116,21 @@ $PSQL -f "$MIG/$PHO.sql"
 seen=$($PSQL -c "begin; $(as $TIM) select count(*) from storage.objects where bucket_id = 'suggested-photos'; commit;" | grep -v "{")
 [ "$seen" = "1" ] || fail "R9 after re-apply: $seen"
 echo "ok R9 applying suggested photos again: the kept file is visible to owners again"
+
+# ---------- Photo removal (20261226090000): undo makes every photo never-delete again and keeps the records ----------
+REM=20261226090000_photo_removal
+"$here/reset.sh" "${1:-}"
+$PSQL -c "insert into auth.users (id) values ('$TIM'); insert into public.editors (user_id, is_owner, display_name) values ('$TIM', true, 'Tim');
+          insert into storage.objects (bucket_id, name, metadata) values ('recipe-photos', 'pub-1.jpg', '{\"size\":1,\"eTag\":\"a\"}'), ('recipe-photos', 'pub-2.jpg', '{\"size\":1,\"eTag\":\"b\"}')"
+id=$($PSQL -c "begin; $(as $TIM) select public.prepare_photo_removal('[{\"bucket_id\":\"recipe-photos\",\"name\":\"pub-1.jpg\"},{\"bucket_id\":\"recipe-photos\",\"name\":\"pub-2.jpg\"}]', 'cleanup', 'rollout test') ->> 'id'; commit;" | grep -v "{")
+$PSQL -c "begin; $(as $TIM) select public.approve_photo_removal($id, 2); delete from storage.objects where name = 'pub-1.jpg'; commit;" >/dev/null
+$PSQL -f "$DOWN/$REM.down.sql"
+$PSQL -c "begin; $(as $TIM) delete from storage.objects where name = 'pub-2.jpg'; commit;" >/dev/null 2>&1 || true  # as Tim: no rule lets it
+left=$($PSQL -c "delete from storage.objects where name = 'pub-2.jpg'" 2>&1 || true)  # as the database owner: the guard refuses
+kept=$($PSQL -c "select (select count(*) from public.photo_removal_items) || ':' || (select count(*) from public.removed_photos) || ':' || (select count(*) from storage.objects where name = 'pub-2.jpg')")
+[[ "$left" == *"never deleted"* ]] && [ "$kept" = "2:1:1" ] || fail "R10 after undo: $left | $kept"
+echo "ok R10 undoing photo removal: even an approved photo can no longer be removed; records kept"
+$PSQL -f "$MIG/$REM.sql"
+status=$($PSQL -c "begin; $(as $TIM) select public.finish_photo_removal($id) ->> 'waiting'; commit;" | grep -v "{")
+[ "$status" = '["pub-2.jpg"]' ] || fail "R11 after re-apply: $status"
+echo "ok R11 applying photo removal again picks up the kept records"
