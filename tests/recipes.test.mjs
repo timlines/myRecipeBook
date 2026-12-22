@@ -14,7 +14,10 @@ test('Every recipe in the cookbook is valid, unique and has its photo', () => {
     assert.equal(new Set(book.recipes.map((recipe) => recipe.id)).size, book.recipes.length, 'duplicate id');
     for (const recipe of book.recipes) {
         assert.deepEqual(checkRecipe(recipe, book.categories).errors, [], recipe.id);
-        if (recipe.photo) assert.ok(existsSync(new URL(`images/${recipe.photo}`, projectRoot)), `${recipe.id}: photo missing`);
+        // Photos uploaded through the website live in Supabase storage (and in the recovery backups), not in images/.
+        if (recipe.photo && !recipe.photo.startsWith('upload-')) {
+            assert.ok(existsSync(new URL(`images/${recipe.photo}`, projectRoot)), `${recipe.id}: photo missing`);
+        }
     }
 });
 

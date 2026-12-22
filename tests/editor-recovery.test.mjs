@@ -93,7 +93,7 @@ try {
     fake.offline = true; // Supabase cannot be reached
     await import('/js/app.js');
     await pause(600);
-    await report({ bar: document.querySelector('.editor-bar')?.textContent ?? '' });
+    await report({ bar: document.querySelector('.saved-copy')?.textContent ?? '' });
 } catch (error) { report({ error: String(error.stack ?? error) }); }
 </script>`;
 

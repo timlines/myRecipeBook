@@ -1,7 +1,9 @@
 // Single-page cookbook. The URL hash decides what to show:
 //   (no hash)         -> recipe gallery with search and categories
 //   #cloud-biscuits   -> that recipe's details
+//   #/settings        -> this device's settings (everyone)
 //   #/new, #/edit/cloud-biscuits, #/manage, #/archive, #/login -> pages for the cookbook's editors
+// ☰ (top left, every page) and … (top right, recipe pages) are in nav.js.
 // Hash links work on any static host (Vercel included) with no server routing,
 // and the browser's Back button returns to the gallery for free.
 import { archivePage } from './archive.js';
@@ -11,11 +13,16 @@ import { loginPage, recipeForm } from './editor.js';
 import { managePage } from './manage.js';
 import { formatIngredient } from './measurements.js';
 import { findRecipes } from './search.js';
-import { isSignedIn, signOut } from './supabase.js';
+import { closeDrawer, closeFind, openDrawer, recipeActions, rememberRecent } from './nav.js';
+import { settingsPage } from './settings.js';
+import { isSignedIn } from './supabase.js';
+import { keepAwakeOnRecipe, stopKeepingAwake } from './wake-lock.js';
 
 const SITE_NAME = "Kaylee's Recipes";
 
 const container = document.getElementById('app');
+const pageActions = document.getElementById('page-actions') ?? element('div'); // absent only in some tests
+let currentBook = null;
 const filters = { text: '', category: '' }; // remembered when returning from a recipe
 let visit = 0; // counts page changes, so a slow page cannot replace a newer one
 
@@ -41,23 +48,14 @@ function recipeCard(recipe) {
     return item;
 }
 
-// Sign-in links for readers, editing links for editors.
-function editorBar(book) {
-    const bar = element('nav', undefined, 'editor-bar');
-    bar.setAttribute('aria-label', 'Editing');
-    if (!book.live) {
-        const date = book.builtAt && new Date(book.builtAt).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
-        bar.append(element('p', `Showing a saved copy${date ? ` from ${date}` : ''}. Recent changes may be missing, and editing is unavailable right now.`));
-    } else if (isSignedIn()) {
-        bar.classList.add('signed-in');
-        bar.append(link('Add a recipe', '#/new', 'primary'), link('Manage', '#/manage'), link('Archive', '#/archive'), button('Sign out', 'secondary', async () => {
-            await signOut();
-            showCurrentPage();
-        }));
-    } else {
-        bar.append(link('Sign in to edit', '#/login'));
-    }
-    return bar;
+// When Supabase can't be reached, the site shows the saved copy and says how old it is.
+// (Sign in, Add a recipe, Archive and Manage moved to the ☰ menu.)
+function savedCopyNotice(book) {
+    if (book.live) return '';
+    const date = book.builtAt && new Date(book.builtAt).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
+    const notice = element('p', `Showing a saved copy${date ? ` from ${date}` : ''}. Recent changes may be missing, and editing is unavailable right now.`, 'saved-copy');
+    notice.setAttribute('role', 'status');
+    return notice;
 }
 
 function renderGallery(book) {
@@ -102,7 +100,7 @@ function renderGallery(book) {
 
     showMatches();
     document.title = SITE_NAME;
-    container.replaceChildren(element('h1', 'Recipes', 'visually-hidden'), search, chips, message, list, editorBar(book));
+    container.replaceChildren(element('h1', 'Recipes', 'visually-hidden'), savedCopyNotice(book), search, chips, message, list);
 }
 
 function ingredientSection(groups) {
@@ -117,17 +115,19 @@ function ingredientSection(groups) {
     return section;
 }
 
-function renderRecipe(recipe, canEdit) {
-    const back = link('← All recipes', '#', 'back-link');
+function renderRecipe(recipe, book) {
 
     const header = element('header', undefined, 'recipe-header');
     header.append(element('h1', recipe.title));
     if (recipe.chef) header.append(element('p', `By ${recipe.chef}`, 'chef'));
     if (recipe.yield) header.append(element('p', `Yield: ${recipe.yield}`, 'yield'));
 
+    // Keep Screen Awake: a small note under the title says when the screen is being kept on.
+    const awake = element('p', '', 'awake-note');
+    awake.setAttribute('role', 'status');
+    header.append(awake);
+
     const article = element('article', undefined, 'recipe');
-    article.append(back);
-    if (canEdit) article.append(link('Edit', `#/edit/${recipe.id}`, 'edit-link'));
     article.append(header);
 
     if (recipe.photo) {
@@ -156,7 +156,16 @@ function renderRecipe(recipe, canEdit) {
     }
 
     document.title = `${recipe.title} | ${SITE_NAME}`;
-    container.replaceChildren(article);
+    container.replaceChildren(savedCopyNotice(book), article);
+    pageActions.replaceChildren(recipeActions({ recipe, book, article, onChanged: showCurrentPage }));
+    rememberRecent(recipe.id);
+    keepAwakeOnRecipe((state) => {
+        awake.textContent = {
+            on: 'Screen stays on while this recipe is open.',
+            paused: 'The screen can sleep again. Touch the page to keep it on.',
+        }[state] ?? '';
+        awake.hidden = !awake.textContent;
+    });
 }
 
 function renderError(message) {
@@ -192,9 +201,18 @@ async function showCurrentPage() {
         const route = decodeURIComponent(location.hash.slice(1));
         const book = await loadBook();
         if (thisVisit !== visit) return;
+        currentBook = book;
+        // Leaving a page closes its menus and lets the screen sleep again.
+        closeDrawer();
+        closeFind();
+        stopKeepingAwake();
+        pageActions.replaceChildren();
         if (!route) renderGallery(book);
-        else if (route.startsWith('/')) renderEditorPage(route, book);
-        else renderRecipe(findRecipe(book, route), book.live && isSignedIn());
+        else if (route === '/settings') {
+            container.replaceChildren(settingsPage(book, showCurrentPage));
+            document.title = `Settings | ${SITE_NAME}`;
+        } else if (route.startsWith('/')) renderEditorPage(route, book);
+        else renderRecipe(findRecipe(book, route), book);
         window.scrollTo(0, 0);
     } catch (error) {
         if (thisVisit !== visit) return;
@@ -205,4 +223,7 @@ async function showCurrentPage() {
 }
 
 window.addEventListener('hashchange', showCurrentPage);
+document.getElementById('menu-button')?.addEventListener('click', async () => {
+    openDrawer(currentBook ?? await loadBook());
+});
 showCurrentPage();

@@ -10,9 +10,15 @@
     <script type="module" src="js/app.js"></script>
 </head>
 <body>
-    <header class="site-header">
-        <a class="site-title" href="#">Kaylee's Recipes</a>
-        <p class="site-subtitle">A Cooking Journal</p>
+    <header class="top-bar">
+        <button id="menu-button" class="round-button" type="button" aria-label="Open menu" aria-expanded="false" aria-controls="drawer">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h11M4 17h16"/></svg>
+        </button>
+        <div class="site-header">
+            <a class="site-title" href="#">Kaylee's Recipes</a>
+            <p class="site-subtitle">A Cooking Journal</p>
+        </div>
+        <div id="page-actions" class="page-actions"></div>
     </header>
     <main id="app" class="page">
         <p class="status">Loading recipes…</p>
