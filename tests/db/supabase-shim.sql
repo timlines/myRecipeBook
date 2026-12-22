@@ -26,7 +26,14 @@ grant execute on all functions in schema auth to anon, authenticated, service_ro
 create schema storage;
 create table storage.buckets (id text primary key, name text, public boolean, file_size_limit bigint, allowed_mime_types text[]);
 create table storage.objects (id uuid primary key default gen_random_uuid(), bucket_id text references storage.buckets(id),
-    name text, owner uuid default auth.uid(), created_at timestamptz default now());
+    name text, owner uuid default auth.uid(), created_at timestamptz default now(),
+    -- As hosted (read Dec 22): who uploaded it (text) and the file's size and checksum (metadata->>'eTag', MD5).
+    owner_id text default auth.uid()::text, metadata jsonb, unique (bucket_id, name));
+-- Hosted Supabase's helper: the folders of an object's name ('a/b/c.jpg' -> {a,b}).
+create function storage.foldername(name text) returns text[] language sql immutable as $$
+    select (string_to_array(name, '/'))[1:array_length(string_to_array(name, '/'), 1) - 1]
+$$;
+grant execute on function storage.foldername(text) to anon, authenticated, service_role;
 alter table storage.objects enable row level security;
 grant usage on schema storage to anon, authenticated, service_role;
 grant all on storage.objects, storage.buckets to anon, authenticated, service_role;

@@ -711,3 +711,203 @@ do $$ begin
     perform pg_temp.ok(45, 'owners and their agent can read the people list for the backup; family cannot');
 end $$;
 rollback;
+
+-- =================== Suggested photos (private until accepted) ===================
+-- Uploads are simulated by adding rows to the storage stand-in as the person, with the size and checksum
+-- hosted Storage records. The real upload and copy are tested in the hosted rehearsal.
+\set jessfile '00000000-0000-0000-0000-00000000000e/11111111-1111-1111-1111-111111111111.jpg'
+\set codyfile '00000000-0000-0000-0000-00000000000f/22222222-2222-2222-2222-222222222222.jpg'
+create function pg_temp.upload(file text, bucket text default 'suggested-photos', size int default 1234, etag text default '"abc"')
+returns text language sql as $$
+    insert into storage.objects (bucket_id, name, metadata) values (bucket, file, jsonb_build_object('size', size, 'eTag', etag)) returning name
+$$;
+grant execute on function pg_temp.upload(text, text, int, text) to authenticated, anon;
+
+-- ---------- 46. Storage rules for the private bucket ----------
+begin;
+select pg_temp.as_user('family');
+set local role authenticated;
+select pg_temp.upload(:'jessfile');
+select pg_temp.expect_error($$select pg_temp.upload('00000000-0000-0000-0000-00000000000f/33333333-3333-3333-3333-333333333333.jpg')$$, '42501'); -- someone else's folder
+select pg_temp.expect_error($$select pg_temp.upload('00000000-0000-0000-0000-00000000000e/../x.jpg')$$, '42501');
+select pg_temp.expect_error($$select pg_temp.upload('00000000-0000-0000-0000-00000000000e/photo.png')$$, '42501');
+do $$
+declare n int;
+begin
+    with u as (update storage.objects set metadata = '{}' where bucket_id = 'suggested-photos' returning 1) select count(*) into n from u;
+    if n <> 0 then raise exception 'FAIL 46: a suggested photo was replaced'; end if;
+end $$;
+reset role;
+set local role anon;
+select pg_temp.expect_error($$select pg_temp.upload('00000000-0000-0000-0000-00000000000e/44444444-4444-4444-4444-444444444444.jpg')$$, '42501');
+reset role;
+select pg_temp.expect_error($$delete from storage.objects where bucket_id = 'suggested-photos'$$, 'never_deleted');
+select pg_temp.ok(46, 'family upload only into their own folder, as .jpg; nobody replaces or deletes; visitors cannot upload');
+rollback;
+
+-- ---------- 47, 48. Suggesting with a photo; who can see it ----------
+begin;
+select pg_temp.as_user('family');
+set local role authenticated;
+select pg_temp.upload(:'jessfile', 'suggested-photos', 2048, '"jess"');
+select public.suggest_change('pancakes', 1, (select jsonb_build_object('title',title,'category',category,'ingredient_groups',ingredient_groups,'instructions',instructions,'notes',notes,'chef',chef,'yield',yield,'source_url',source_url) from public.recipes where id='pancakes') || jsonb_build_object('photo', :'jessfile'::text), 'Real pancakes!');
+select pg_temp.expect_error($$select public.suggest_change('pancakes', 1, '{"title":"Pancakes","category":"Breakfast","photo":"upload-someone.jpg","ingredient_groups":[],"instructions":[]}')$$, 'suggestion_photo');
+select pg_temp.expect_error($$select public.suggest_change('pancakes', 1, '{"title":"Pancakes","category":"Breakfast","photo":"00000000-0000-0000-0000-00000000000e/99999999-9999-9999-9999-999999999999.jpg","ingredient_groups":[],"instructions":[]}')$$, 'suggestion_photo');
+select pg_temp.expect_error(format($$select public.suggest_change('pancakes', 1, '{"title":"Pancakes","category":"Breakfast","photo":"%s","ingredient_groups":[],"instructions":[]}')$$, :'jessfile'), 'suggestion_photo_used');
+reset role;
+select pg_temp.as_user('family2');
+set local role authenticated;
+select pg_temp.upload(:'codyfile', 'suggested-photos', 3000, '"cody"');
+select pg_temp.expect_error(format($$select public.suggest_change('pancakes', 1, '{"title":"Pancakes","category":"Breakfast","photo":"%s","ingredient_groups":[],"instructions":[]}')$$, :'jessfile'), 'suggestion_photo');
+do $$ begin
+    if exists (select 1 from storage.objects where name like '00000000-0000-0000-0000-00000000000e/%') then raise exception 'FAIL 48: Cody sees Jess''s suggested photo'; end if;
+    if not exists (select 1 from storage.objects where name like '00000000-0000-0000-0000-00000000000f/%') then raise exception 'FAIL 48: Cody cannot see his own'; end if;
+end $$;
+reset role;
+select pg_temp.as_user('family');
+set local role authenticated;
+do $$
+declare s public.suggestions;
+begin
+    select * into s from public.suggestions order by id desc limit 1;
+    if s.photo <> '00000000-0000-0000-0000-00000000000e/11111111-1111-1111-1111-111111111111.jpg' or s.photo_size <> 2048
+       or s.photo_checksum <> '"jess"' or s.proposed ->> 'photo' <> (select photo from public.recipes where id = 'pancakes')
+       or s.publish_name is not null then
+        raise exception 'FAIL 47: %', to_jsonb(s);
+    end if;
+    if (select revision from public.recipes where id = 'pancakes') <> 1 then raise exception 'FAIL 47: recipe changed'; end if;
+    if not exists (select 1 from storage.objects where bucket_id = 'suggested-photos' and name like '00000000-0000-0000-0000-00000000000e/%') then
+        raise exception 'FAIL 48: Jess cannot see her own';
+    end if;
+    perform pg_temp.ok(47, 'a suggestion carries a photo the suggester uploaded, with its size and checksum; others'' or public photos are refused');
+end $$;
+reset role;
+select pg_temp.as_user('owner');
+set local role authenticated;
+do $$ begin
+    if (select count(*) from storage.objects where bucket_id = 'suggested-photos') <> 2 then raise exception 'FAIL 48: owner sees %', (select count(*) from storage.objects where bucket_id = 'suggested-photos'); end if;
+end $$;
+reset role;
+select pg_temp.as_user('agent');
+set local role authenticated;
+do $$ begin
+    if (select count(*) from storage.objects where bucket_id = 'suggested-photos') <> 2 then raise exception 'FAIL 48: agent (acting for an owner) sees too few'; end if;
+end $$;
+reset role;
+set local role anon;
+do $$ begin
+    if exists (select 1 from storage.objects where bucket_id = 'suggested-photos') then raise exception 'FAIL 48: visitors see suggested photos'; end if;
+    perform pg_temp.ok(48, 'a suggested photo is seen by its uploader, owners and their agent; not other family or visitors');
+end $$;
+rollback;
+
+-- ---------- 49. The steward of a family recipe sees photos suggested for it ----------
+begin;
+select pg_temp.as_user('family');
+set local role authenticated;
+select public.create_recipe(:'jam'::jsonb);
+reset role;
+select pg_temp.as_user('family2');
+set local role authenticated;
+select pg_temp.upload(:'codyfile');
+select public.suggest_change('test-jam', 1, :'jam'::jsonb || jsonb_build_object('photo', :'codyfile'::text));
+reset role;
+select pg_temp.as_user('family');
+set local role authenticated;
+do $$ begin
+    if not exists (select 1 from storage.objects where name = '00000000-0000-0000-0000-00000000000f/22222222-2222-2222-2222-222222222222.jpg') then
+        raise exception 'FAIL 49: the steward cannot see the photo suggested for her recipe';
+    end if;
+    perform pg_temp.ok(49, 'the steward sees photos suggested for her recipe');
+end $$;
+rollback;
+
+-- ---------- 50, 51, 52. Accepting with a photo: publish first, then accept; every order of failure ----------
+begin;
+select pg_temp.as_user('family');
+set local role authenticated;
+select pg_temp.upload(:'jessfile', 'suggested-photos', 2048, '"jess"');
+select public.suggest_change('pancakes', 1, '{"title":"Pancakes","category":"Breakfast","ingredient_groups":[],"instructions":[]}'::jsonb || jsonb_build_object('photo', :'jessfile'::text));
+-- A family member cannot start publishing on someone else's recipe.
+select pg_temp.expect_error($$select public.begin_photo_publish((select max(id) from public.suggestions), 1)$$, 'not_steward');
+reset role;
+select pg_temp.as_user('owner');
+set local role authenticated;
+-- Step 3 before steps 1 and 2: refused, nothing changes.
+select pg_temp.expect_error($$select public.accept_suggestion((select max(id) from public.suggestions), 1)$$, 'photo_not_published');
+-- Step 1: a random public name, the same on every call.
+create temp table pub as select public.begin_photo_publish((select max(id) from public.suggestions), 1) ->> 'to' as name;
+do $$ begin
+    if (select name from pub) !~ '^upload-[0-9a-f-]{36}\.jpg$'
+       or (select name from pub) <> public.begin_photo_publish((select max(id) from public.suggestions), 1) ->> 'to' then
+        raise exception 'FAIL 50: publish name %', (select name from pub);
+    end if;
+end $$;
+-- Step 2 done wrong (a different file under that name): step 3 refuses.
+select pg_temp.upload((select name from pub), 'recipe-photos', 2048, '"something else"');
+select pg_temp.expect_error($$select public.accept_suggestion((select max(id) from public.suggestions), 1)$$, 'photo_not_published');
+do $$ begin
+    if (select photo from public.recipes where id = 'pancakes') = (select name from pub) then raise exception 'FAIL 51: recipe points at an unchecked photo'; end if;
+    perform pg_temp.ok(51, 'accepting before the photo is published, or with a different file under its name, is refused and changes nothing');
+end $$;
+rollback;
+
+begin;
+select pg_temp.as_user('family');
+set local role authenticated;
+select pg_temp.upload(:'jessfile', 'suggested-photos', 2048, '"jess"');
+select public.suggest_change('pancakes', 1, '{"title":"Pancakes","category":"Breakfast","ingredient_groups":[],"instructions":[]}'::jsonb || jsonb_build_object('photo', :'jessfile'::text));
+reset role;
+select pg_temp.as_user('owner');
+set local role authenticated;
+create temp table pub as select public.begin_photo_publish((select max(id) from public.suggestions), 1) ->> 'to' as name;
+select pg_temp.upload((select name from pub), 'recipe-photos', 2048, '"jess"');  -- step 2, as the copy does
+-- The copy is there but the accept fails (someone else changed the recipe): recipe untouched, suggestion still open.
+reset role;
+select public.save_recipe('pancakes', 1, '{"title":"Pancakes","category":"Breakfast","notes":"meanwhile","ingredient_groups":[],"instructions":[]}') from (select pg_temp.as_user('owner')) x;
+select pg_temp.as_user('owner');
+set local role authenticated;
+select pg_temp.expect_error($$select public.accept_suggestion((select max(id) from public.suggestions), 2)$$, 'suggestion_outdated');
+do $$ begin
+    if (select photo from public.recipes where id = 'pancakes') = (select name from pub)
+       or (select status from public.suggestions order by id desc limit 1) <> 'open' then
+        raise exception 'FAIL 52: a failed accept changed something';
+    end if;
+end $$;
+-- Retrying on purpose works, and points the recipe at the checked public copy; the private file stays.
+select public.accept_suggestion((select max(id) from public.suggestions), 2, 'Real photo', true);
+do $$ begin
+    if (select photo from public.recipes where id = 'pancakes') <> (select name from pub)
+       or (select content ->> 'photo' from public.recipe_versions where recipe_id = 'pancakes' order by revision desc limit 1) <> (select name from pub)
+       or (select notes from public.recipes where id = 'pancakes') <> '' then
+        raise exception 'FAIL 50: accept did not publish the photo';
+    end if;
+    if not exists (select 1 from storage.objects where bucket_id = 'suggested-photos') then raise exception 'FAIL 50: private file gone'; end if;
+    perform pg_temp.ok(50, 'accept points the recipe at the published copy only after checking it is the reviewed file');
+    perform pg_temp.ok(52, 'copy done but accept failed: nothing changes, the suggestion stays open, and retrying works');
+end $$;
+rollback;
+
+-- ---------- 53. A photo suggestion declined after publishing began stays unlinked; declining needs no copy ----------
+begin;
+select pg_temp.as_user('family');
+set local role authenticated;
+select pg_temp.upload(:'jessfile', 'suggested-photos', 2048, '"jess"');
+select public.suggest_change('pancakes', 1, '{"title":"Pancakes","category":"Breakfast","ingredient_groups":[],"instructions":[]}'::jsonb || jsonb_build_object('photo', :'jessfile'::text));
+reset role;
+select pg_temp.as_user('owner');
+set local role authenticated;
+select public.decline_suggestion((select max(id) from public.suggestions), 'not this one');
+do $$ begin
+    if exists (select 1 from storage.objects where bucket_id = 'recipe-photos' and name like 'upload-%') then raise exception 'FAIL 53: published on decline'; end if;
+    if (select publish_name from public.suggestions order by id desc limit 1) is not null then raise exception 'FAIL 53'; end if;
+end $$;
+select pg_temp.expect_error($$select public.begin_photo_publish((select max(id) from public.suggestions), 1)$$, 'suggestion_closed');
+reset role;
+select pg_temp.as_user('family2');
+set local role authenticated;
+do $$ begin
+    if exists (select 1 from storage.objects where bucket_id = 'suggested-photos') then raise exception 'FAIL 53: other family see a declined photo'; end if;
+    perform pg_temp.ok(53, 'a declined photo is never published and stays private to its uploader, steward and owners');
+end $$;
+rollback;

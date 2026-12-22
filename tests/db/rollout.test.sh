@@ -94,3 +94,25 @@ seen=$($PSQL -c "begin; $(as $JESS) select count(*) from public.suggestions; com
 mine=$($PSQL -c "begin; $(as $JESS) select public.save_recipe('pancakes', $((rev + 1)), '{\"title\":\"x\",\"category\":\"Breakfast\",\"ingredient_groups\":[],\"instructions\":[]}'); commit;" 2>&1 || true)
 [ "$seen" = "1" ] && [[ "$mine" == *"steward or an owner"* ]] || fail "R7 after re-apply: $seen | $mine"
 echo "ok R7 applying family roles again brings the kept suggestion back and the steward rules with it"
+
+# ---------- Suggested photos (20261224090000): undo keeps every file and suggestion; applying again restores access ----------
+PHO=20261224090000_suggested_photos
+FILE="$JESS/11111111-1111-1111-1111-111111111111.jpg"
+"$here/reset.sh" "${1:-}"
+$PSQL -c "insert into auth.users (id) values ('$TIM'), ('$JESS');
+          insert into public.editors (user_id, is_owner, display_name) values ('$TIM', true, 'Tim'), ('$JESS', false, 'Jess');
+          insert into public.recipes (id, title, category, ingredient_groups, instructions)
+          select 'pancakes', 'Pancakes', 'Breakfast', '[]', '[]' where not exists (select 1 from public.recipes where id = 'pancakes')"
+rev=$($PSQL -c "select revision from public.recipes where id = 'pancakes'")
+$PSQL -c "begin; $(as $JESS) insert into storage.objects (bucket_id, name, metadata) values ('suggested-photos', '$FILE', '{\"size\":10,\"eTag\":\"x\"}');
+          select public.suggest_change('pancakes', $rev, '{\"title\":\"Pancakes\",\"category\":\"Breakfast\",\"photo\":\"$FILE\",\"ingredient_groups\":[],\"instructions\":[]}'); commit;" >/dev/null
+$PSQL -f "$DOWN/$PHO.down.sql"
+seen=$($PSQL -c "begin; $(as $TIM) select count(*) from storage.objects where bucket_id = 'suggested-photos'; commit;" | grep -v "{")
+photo=$($PSQL -c "begin; $(as $JESS) select public.suggest_change('pancakes', $rev, '{\"title\":\"Pancakes\",\"category\":\"Breakfast\",\"photo\":\"$FILE\",\"ingredient_groups\":[],\"instructions\":[]}'); commit;" 2>&1 || true)
+kept=$($PSQL -c "select (select count(*) from storage.objects where bucket_id = 'suggested-photos') || ':' || (select photo from public.suggestions)")
+[ "$seen" = "0" ] && [[ "$photo" == *"cannot change the photo"* ]] && [ "$kept" = "1:$FILE" ] || fail "R8 after undo: $seen | $photo | $kept"
+echo "ok R8 undoing suggested photos: nobody can reach the private files, suggestions cannot carry photos, everything kept"
+$PSQL -f "$MIG/$PHO.sql"
+seen=$($PSQL -c "begin; $(as $TIM) select count(*) from storage.objects where bucket_id = 'suggested-photos'; commit;" | grep -v "{")
+[ "$seen" = "1" ] || fail "R9 after re-apply: $seen"
+echo "ok R9 applying suggested photos again: the kept file is visible to owners again"
