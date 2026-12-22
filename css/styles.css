@@ -1126,3 +1126,171 @@ mark.found.current {
         clip-path: inset(50%);
     }
 }
+
+/* ---------- The cookbook cover (home, first visit) ---------- */
+
+/* Before the book is open, the bar shows only ☰; it fades in as the cover swings open (--bar: 0 to 1). */
+body.has-cover .top-bar {
+    background: rgb(201 159 114 / var(--bar, 1));
+    box-shadow: 0 2px 6px rgb(60 40 20 / calc(0.2 * var(--bar, 1)));
+}
+
+body.has-cover .top-bar .site-header {
+    opacity: var(--bar, 1);
+}
+
+.cover-runway {
+    height: 75svh; /* how far to scroll to open the book */
+}
+
+.cover-layer {
+    position: fixed;
+    inset: 0;
+    z-index: 11; /* under the bar, so ☰ stays usable */
+    perspective: 1800px;
+    pointer-events: none;
+}
+
+.cover-layer.opened {
+    visibility: hidden;
+}
+
+.cover-shade {
+    position: absolute;
+    inset: 0;
+    background: rgb(40 25 10 / calc(0.35 * (1 - var(--open, 0))));
+}
+
+.cover {
+    position: absolute;
+    inset: max(0.6rem, env(safe-area-inset-top)) 0.6rem 0.6rem 0.9rem;
+    max-width: 34rem;
+    margin: 0 auto;
+    transform-origin: left center;
+    transform: rotateY(calc(var(--open, 0) * -168deg));
+    transform-style: preserve-3d;
+    pointer-events: auto;
+}
+
+.cover-layer.opened .cover {
+    pointer-events: none;
+}
+
+.cover-front,
+.cover-inside {
+    position: absolute;
+    inset: 0;
+    border-radius: 4px 14px 14px 4px;
+    backface-visibility: hidden;
+}
+
+/* Cloth over board, like the binder on the counter: kraft with a stitched edge. */
+.cover-front {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2rem;
+    padding: 2rem 1.5rem;
+    background: #b98a5c url("../images/kraft.svg");
+    box-shadow: inset 6px 0 10px rgb(40 25 10 / 0.35), 0 6px 18px rgb(40 25 10 / 0.35);
+}
+
+.cover-front::before {
+    content: "";
+    position: absolute;
+    inset: 0.9rem 0.9rem 0.9rem 1.4rem;
+    border: 2px dashed rgb(255 253 246 / 0.4);
+    border-radius: 6px;
+    pointer-events: none;
+}
+
+.cover-inside {
+    transform: rotateY(180deg);
+    background: var(--paper) url("../images/specks.svg");
+    box-shadow: inset -8px 0 14px rgb(40 25 10 / 0.25);
+}
+
+.cover-label {
+    padding: 1.4rem 1.8rem 1.2rem;
+    background: var(--paper) url("../images/specks.svg");
+    box-shadow: inset 0 3px 5px rgb(50 30 10 / 0.45), inset 0 0 0 1px rgb(80 50 20 / 0.35);
+    text-align: center;
+}
+
+.cover-title {
+    margin: 0;
+    color: var(--ink);
+    font-family: var(--hand);
+    font-size: clamp(2.4rem, 11vw, 3.4rem);
+    line-height: 1.05;
+}
+
+.cover-subtitle {
+    margin: 0.4rem 0 0;
+    color: var(--muted);
+    font-family: var(--hand);
+    font-size: 1.35rem;
+}
+
+.cover-search {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    width: min(100%, 20rem);
+    min-height: 3rem;
+    padding: 0 1.1rem;
+    border: 1px solid var(--muted);
+    border-radius: 0.75rem;
+    background: var(--card);
+    color: var(--muted);
+    font: inherit;
+    cursor: pointer;
+}
+
+.cover-hint {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.2rem;
+    min-height: 2.75rem;
+    border: 0;
+    background: none;
+    color: var(--card);
+    font-family: var(--hand);
+    font-size: 1.3rem;
+    cursor: pointer;
+}
+
+.cover-hint .icon {
+    animation: nudge 1.6s ease-in-out infinite;
+}
+
+@keyframes nudge {
+    50% {
+        transform: translateY(5px);
+    }
+}
+
+/* Reduce Motion: an ordinary first screen that scrolls away. Nothing turns or moves. */
+.cover-layer.still {
+    position: relative;
+    z-index: auto;
+    height: 92svh;
+    perspective: none;
+}
+
+.cover-layer.still .cover {
+    transform: none;
+}
+
+.cover-layer.still .cover-shade,
+.cover-layer.still .cover-inside {
+    display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .cover-hint .icon {
+        animation: none;
+    }
+}

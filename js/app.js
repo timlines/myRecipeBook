@@ -14,6 +14,7 @@ import { managePage } from './manage.js';
 import { BATCH_CHOICES, batchLabel, scaledIngredient, scaledYield } from './scale.js';
 import { findRecipes } from './search.js';
 import { awakeButton, closeDrawer, closeFind, icon, openDrawer, recipeActions, rememberRecent } from './nav.js';
+import { removeCover, showCover } from './cover.js';
 import { settingsPage } from './settings.js';
 import { isSignedIn } from './supabase.js';
 import { keepAwakeOnRecipe, stopKeepingAwake } from './wake-lock.js';
@@ -25,6 +26,7 @@ const pageActions = document.getElementById('page-actions') ?? element('div'); /
 let currentBook = null;
 const filters = { text: '', category: '' }; // remembered when returning from a recipe
 let visit = 0; // counts page changes, so a slow page cannot replace a newer one
+let shownPages = 0; // the cover greets only a visit that starts on the home page
 
 // The recipe's photo, or its first letter when there is no photo or it fails to load.
 function cardPhoto(recipe) {
@@ -154,6 +156,9 @@ function renderGallery(book) {
     showMatches();
     document.title = SITE_NAME;
     container.replaceChildren(element('h1', 'Recipes', 'visually-hidden'), savedCopyNotice(book), box, message, sections);
+    if (shownPages === 1 && !filters.text && !filters.category) {
+        showCover(container, () => setTimeout(() => search.focus({ preventScroll: true }), 450));
+    }
 }
 
 // Batch size: ½×, 1×, 2×, 3× or any other number. View only, and back to 1× each time a recipe opens.
@@ -284,6 +289,8 @@ async function showCurrentPage() {
         if (thisVisit !== visit) return;
         currentBook = book;
         // Leaving a page closes its menus and lets the screen sleep again.
+        shownPages += 1;
+        removeCover();
         closeDrawer();
         closeFind();
         stopKeepingAwake();
