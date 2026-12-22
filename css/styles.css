@@ -59,7 +59,7 @@ img {
 /* ☰ on the left, the title label in the middle, … on the right (recipe pages). */
 .top-bar {
     display: grid;
-    grid-template-columns: 3rem 1fr 3rem;
+    grid-template-columns: 3rem 1fr 6.5rem; /* room for ☀ and … on the right */
     align-items: center;
     gap: 0.5rem;
     max-width: 68rem;
@@ -70,6 +70,17 @@ img {
 .page-actions {
     display: flex;
     justify-content: flex-end;
+    gap: 0.5rem;
+}
+
+.awake-button.on {
+    border-color: var(--accent);
+    background: var(--accent);
+    color: var(--card);
+}
+
+.awake-button[hidden] {
+    display: none;
 }
 
 /* ☰ and … float in the top corners and stay on screen while the page scrolls, like the Claude app.
@@ -846,20 +857,6 @@ mark.found.current {
     transform: translateX(-50%);
 }
 
-.awake-note {
-    display: inline-block;
-    margin: 0.5rem 0 0;
-    padding: 0.2rem 0.75rem;
-    border-radius: 1rem;
-    background: #e8ecd5;
-    color: #3f4719;
-    font-size: 0.9rem;
-}
-
-.awake-note[hidden] {
-    display: none;
-}
-
 .saved-copy {
     max-width: 40rem;
     margin: 0 auto 1rem;
@@ -949,14 +946,14 @@ mark.found.current {
 /* Phones: a smaller title label so ☰ and … fit beside it. */
 @media (max-width: 39.99rem) {
     .site-header {
-        padding: 0.45rem 0.9rem 0.55rem;
+        padding: 0.35rem 0.7rem 0.45rem;
     }
 
     .site-title {
-        font-size: 1.65rem;
+        font-size: 1.4rem;
     }
 
     .site-subtitle {
-        font-size: 0.95rem;
+        font-size: 0.85rem;
     }
 }

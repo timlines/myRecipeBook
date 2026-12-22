@@ -61,7 +61,7 @@ try {
     window.scrollTo(0, 0);
     document.body.style.minHeight = '';
     result.lockAfterOpen = [...lockLog];
-    result.awakeNote = document.querySelector('.awake-note').textContent;
+    result.sun = [document.querySelector('.awake-button').classList.contains('on'), document.querySelector('.awake-button').getAttribute('aria-label')];
     const more = document.getElementById('page-actions-button');
     more.click();
     await pause();
@@ -106,7 +106,11 @@ try {
     const before = lockLog.length;
     await go('#pie');
     result.requestsWhenOff = lockLog.length - before;
-    result.noteWhenOff = document.querySelector('.awake-note').hidden;
+    result.sunWhenOff = document.querySelector('.awake-button').classList.contains('on');
+    document.querySelector('.awake-button').click(); // the sun turns it back on
+    await pause(200);
+    result.savedAfterSun = JSON.parse(localStorage.getItem('recipes-settings')).keepAwake;
+    result.sunAfterTap = document.querySelector('.awake-button').classList.contains('on');
     ${signedIn ? `
     more.isConnected; document.getElementById('page-actions-button').click(); await pause();
     result.editorActions = texts('.actions-menu button');` : ''}
@@ -136,8 +140,8 @@ run('Navigation for a family visitor: ☰ drawer, … actions, find, pins, recen
     assert.equal(r.backLink, false);
     assert.deepEqual(r.buttonsAfterScroll, [true, true]);
     assert.deepEqual(r.lockAfterOpen, ['requested']);
-    assert.match(r.awakeNote, /Screen stays on/);
-    assert.deepEqual(r.actions, ['Pin', 'Find in recipe', 'Share', 'Keep screen awake: On']);
+    assert.deepEqual(r.sun, [true, 'Keep screen awake: on']);
+    assert.deepEqual(r.actions, ['Pin', 'Find in recipe', 'Share']);
     assert.match(r.toast, /Pinned/);
     assert.equal(r.found, 2);
     assert.equal(r.findCount, '1 of 2');
@@ -151,7 +155,9 @@ run('Navigation for a family visitor: ☰ drawer, … actions, find, pins, recen
     assert.match(r.account, /Sign in/);
     assert.deepEqual(r.saved, { keepAwake: false, awakeMinutes: 60 });
     assert.equal(r.requestsWhenOff, 0);
-    assert.equal(r.noteWhenOff, true);
+    assert.equal(r.sunWhenOff, false);
+    assert.equal(r.savedAfterSun, true);
+    assert.equal(r.sunAfterTap, true);
 });
 
 run('Navigation for an editor: More, New recipe and the editing actions', true, (r) => {
@@ -159,5 +165,5 @@ run('Navigation for an editor: More, New recipe and the editing actions', true, 
     assert.ok(!r.drawerRows.includes('Sign in to edit'));
     assert.equal(r.newButton, true);
     assert.match(r.account, /Sign out/);
-    assert.deepEqual(r.editorActions, ['Pin', 'Find in recipe', 'Share', 'Keep screen awake: Off', 'Edit recipe', 'New recipe', 'Archive']);
+    assert.deepEqual(r.editorActions, ['Pin', 'Find in recipe', 'Share', 'Edit recipe', 'New recipe', 'Archive']);
 });

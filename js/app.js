@@ -13,7 +13,7 @@ import { loginPage, recipeForm } from './editor.js';
 import { managePage } from './manage.js';
 import { formatIngredient } from './measurements.js';
 import { findRecipes } from './search.js';
-import { closeDrawer, closeFind, openDrawer, recipeActions, rememberRecent } from './nav.js';
+import { awakeButton, closeDrawer, closeFind, openDrawer, recipeActions, rememberRecent } from './nav.js';
 import { settingsPage } from './settings.js';
 import { isSignedIn } from './supabase.js';
 import { keepAwakeOnRecipe, stopKeepingAwake } from './wake-lock.js';
@@ -122,11 +122,6 @@ function renderRecipe(recipe, book) {
     if (recipe.chef) header.append(element('p', `By ${recipe.chef}`, 'chef'));
     if (recipe.yield) header.append(element('p', `Yield: ${recipe.yield}`, 'yield'));
 
-    // Keep Screen Awake: a small note under the title says when the screen is being kept on.
-    const awake = element('p', '', 'awake-note');
-    awake.setAttribute('role', 'status');
-    header.append(awake);
-
     const article = element('article', undefined, 'recipe');
     article.append(header);
 
@@ -157,15 +152,11 @@ function renderRecipe(recipe, book) {
 
     document.title = `${recipe.title} | ${SITE_NAME}`;
     container.replaceChildren(savedCopyNotice(book), article);
-    pageActions.replaceChildren(recipeActions({ recipe, book, article, onChanged: showCurrentPage }));
+    // Keep Screen Awake: a sun beside … shows it (filled while the screen is kept on) and switches it.
+    const sun = awakeButton();
+    pageActions.replaceChildren(sun.button, recipeActions({ recipe, book, article, onChanged: showCurrentPage }));
     rememberRecent(recipe.id);
-    keepAwakeOnRecipe((state) => {
-        awake.textContent = {
-            on: 'Screen stays on while this recipe is open.',
-            paused: 'The screen can sleep again. Touch the page to keep it on.',
-        }[state] ?? '';
-        awake.hidden = !awake.textContent;
-    });
+    keepAwakeOnRecipe(sun.show);
 }
 
 function renderError(message) {

@@ -8,7 +8,7 @@ import { archiveRecipe } from './book.js';
 import { button, element, link, storage } from './dom.js';
 import { findRecipes } from './search.js';
 import { isSignedIn } from './supabase.js';
-import { readSettings, saveSettings } from './wake-lock.js';
+import { readSettings, saveSettings, supported } from './wake-lock.js';
 
 const PINNED = 'recipes-pinned';
 const RECENT = 'recipes-recent';
@@ -31,7 +31,7 @@ const ICONS = {
     pin: 'M9 4h6l-1 6 4 3H6l4-3zM12 13v7',
     find: 'M20 20l-4.5-4.5M11 17a6 6 0 1 0 0-12 6 6 0 0 0 0 12z',
     share: 'M12 15V4M8 8l4-4 4 4M5 13v6h14v-6',
-    sun: 'M12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM12 2v2M12 20v2M2 12h2M20 12h2',
+    sun: 'M12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4',
     edit: 'M4 20h4L19 9l-4-4L4 16z',
     plus: 'M12 5v14M5 12h14',
     archive: 'M4 5h16v4H4zM6 9v10h12V9M10 13h4',
@@ -170,6 +170,30 @@ export function openDrawer(book) {
     (panel.querySelector('a.menu-row') ?? search).focus();
 }
 
+// ---------- ☀ Keep Screen Awake ----------
+
+// A round sun button beside …: filled while the screen is being kept on, an outline otherwise.
+// Tapping it turns the setting on or off for this device. Hidden where the browser can't keep the screen on.
+export function awakeButton() {
+    const sun = button(undefined, 'round-button awake-button', () => {
+        const on = !readSettings().keepAwake;
+        saveSettings({ keepAwake: on });
+        toast(on ? 'The screen will stay on while a recipe is open.' : 'The screen can sleep as usual.');
+    });
+    sun.append(icon('sun'));
+    sun.hidden = !supported();
+    const show = (state) => {
+        const on = state === 'on';
+        sun.classList.toggle('on', on);
+        sun.setAttribute('aria-pressed', String(readSettings().keepAwake));
+        sun.setAttribute('aria-label', on ? 'Keep screen awake: on' : state === 'paused'
+            ? 'Keep screen awake: paused, touch the page to resume' : 'Keep screen awake: off');
+        sun.title = sun.getAttribute('aria-label');
+    };
+    show('off');
+    return { button: sun, show };
+}
+
 // ---------- … recipe actions ----------
 
 let popover = null;
@@ -200,15 +224,10 @@ export function recipeActions({ recipe, book, article, onChanged }) {
         const menu = element('div', undefined, 'actions-menu');
         menu.setAttribute('role', 'menu');
         const act = (fn) => async () => { closeActions(); await fn(); };
-        const awake = readSettings().keepAwake;
         menu.append(
             menuRow(isPinned(recipe.id) ? 'Unpin' : 'Pin', 'pin', act(() => toast(togglePin(recipe.id) ? 'Pinned to your menu.' : 'Unpinned.'))),
             menuRow('Find in recipe', 'find', act(() => findInRecipe(article))),
             menuRow('Share', 'share', act(() => share(recipe))),
-            menuRow(`Keep screen awake: ${awake ? 'On' : 'Off'}`, 'sun', act(() => {
-                saveSettings({ keepAwake: !awake });
-                toast(awake ? 'The screen can sleep as usual.' : 'The screen will stay on while this recipe is open.');
-            })),
         );
         if (signedIn) {
             menu.append(element('hr'),
