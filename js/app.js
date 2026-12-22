@@ -13,7 +13,7 @@ import { loginPage, recipeForm } from './editor.js';
 import { managePage } from './manage.js';
 import { formatIngredient } from './measurements.js';
 import { findRecipes } from './search.js';
-import { awakeButton, closeDrawer, closeFind, openDrawer, recipeActions, rememberRecent } from './nav.js';
+import { awakeButton, closeDrawer, closeFind, icon, openDrawer, recipeActions, rememberRecent } from './nav.js';
 import { settingsPage } from './settings.js';
 import { isSignedIn } from './supabase.js';
 import { keepAwakeOnRecipe, stopKeepingAwake } from './wake-lock.js';
@@ -67,31 +67,89 @@ function renderGallery(book) {
     search.setAttribute('aria-label', 'Search recipes or ingredients');
     search.value = filters.text;
 
-    const list = element('ul', undefined, 'gallery');
+    const sections = element('div', undefined, 'sections');
     const message = element('p', undefined, 'status');
     message.setAttribute('role', 'status');
 
+    // The book reads like a cookbook: a heading per category, its recipes under it.
     function showMatches() {
         const matches = findRecipes(recipes, filters);
-        list.replaceChildren(...matches.map(recipeCard));
+        const order = [...categories, ...new Set(matches.map((recipe) => recipe.category).filter((name) => !categories.includes(name)))];
+        sections.replaceChildren(...order.flatMap((name) => {
+            const inSection = matches.filter((recipe) => recipe.category === name);
+            if (!inSection.length) return [];
+            const section = element('section', undefined, 'book-section');
+            const heading = element('h2', undefined, 'section-heading');
+            heading.append(element('span', name), element('span', `${inSection.length} ${inSection.length === 1 ? 'recipe' : 'recipes'}`, 'section-count'));
+            const list = element('ul', undefined, 'gallery');
+            list.append(...inSection.map(recipeCard));
+            section.append(heading, list);
+            return [section];
+        }));
         message.textContent = matches.length ? '' : 'No recipes found.';
     }
 
-    const chips = element('div', undefined, 'categories');
-    chips.setAttribute('role', 'group');
-    chips.setAttribute('aria-label', 'Categories');
-    // Empty categories are left out so every button leads somewhere.
-    const used = categories.filter((name) => recipes.some((recipe) => recipe.category === name));
-    for (const name of ['', ...used]) {
-        const chip = button(name || 'All', 'category');
-        chip.setAttribute('aria-pressed', String(filters.category === name));
-        chip.addEventListener('click', () => {
-            filters.category = name;
-            for (const other of chips.children) other.setAttribute('aria-pressed', String(other === chip));
-            showMatches();
-        });
-        chips.append(chip);
+    // Categories live behind a small button in the search box; the chosen one shows as a chip there.
+    // Empty categories are left out so every choice leads somewhere.
+    const used = [...new Set([...categories, ...recipes.map((recipe) => recipe.category)])]
+        .filter((name) => recipes.some((recipe) => recipe.category === name));
+    const box = element('div', undefined, 'search-box');
+    const pick = button(undefined, 'category-button');
+    pick.setAttribute('aria-label', 'Choose a category');
+    pick.setAttribute('aria-haspopup', 'true');
+    pick.setAttribute('aria-expanded', 'false');
+    pick.append(icon('filter'));
+    const chip = button(undefined, 'category-chip');
+    const menu = element('div', undefined, 'category-menu');
+    menu.setAttribute('role', 'menu');
+    menu.setAttribute('aria-label', 'Categories');
+    menu.hidden = true;
+
+    function showChip() {
+        chip.hidden = !filters.category;
+        chip.replaceChildren();
+        if (filters.category) {
+            chip.append(icon(filters.category), element('span', filters.category), icon('close'));
+            chip.setAttribute('aria-label', `${filters.category}: show all recipes`);
+        }
     }
+    function closeMenu() {
+        menu.hidden = true;
+        pick.setAttribute('aria-expanded', 'false');
+        document.removeEventListener('pointerdown', outside);
+    }
+    function outside(event) {
+        if (!box.contains(event.target)) closeMenu();
+    }
+    function choose(name) {
+        filters.category = name;
+        closeMenu();
+        showChip();
+        showMatches();
+    }
+    for (const name of ['', ...used]) {
+        const count = name ? recipes.filter((recipe) => recipe.category === name).length : recipes.length;
+        const row = button(undefined, 'category-option', () => choose(name));
+        row.dataset.category = name;
+        row.setAttribute('role', 'menuitemradio');
+        row.setAttribute('aria-checked', String(filters.category === name));
+        row.append(icon(name || 'All recipes'), element('span', name || 'All recipes'), element('span', String(count), 'section-count'));
+        menu.append(row);
+    }
+    pick.addEventListener('click', () => {
+        if (!menu.hidden) return closeMenu();
+        for (const row of menu.children) row.setAttribute('aria-checked', String(row.dataset.category === filters.category));
+        menu.hidden = false;
+        pick.setAttribute('aria-expanded', 'true');
+        document.addEventListener('pointerdown', outside);
+        menu.querySelector('[aria-checked="true"]')?.focus();
+    });
+    menu.addEventListener('keydown', (event) => {
+        if (event.key === 'Escape') { closeMenu(); pick.focus(); }
+    });
+    chip.addEventListener('click', () => choose(''));
+    box.append(pick, chip, search, menu);
+    showChip();
 
     search.addEventListener('input', () => {
         filters.text = search.value;
@@ -100,7 +158,7 @@ function renderGallery(book) {
 
     showMatches();
     document.title = SITE_NAME;
-    container.replaceChildren(element('h1', 'Recipes', 'visually-hidden'), savedCopyNotice(book), search, chips, message, list);
+    container.replaceChildren(element('h1', 'Recipes', 'visually-hidden'), savedCopyNotice(book), box, message, sections);
 }
 
 function ingredientSection(groups) {

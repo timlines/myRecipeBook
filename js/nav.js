@@ -37,6 +37,17 @@ const ICONS = {
     archive: 'M4 5h16v4H4zM6 9v10h12V9M10 13h4',
     settings: 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z',
     close: 'M6 6l12 12M18 6 6 18',
+    filter: 'M4 7h16M7 12h10M10 17h4',
+    // Categories (unknown names fall back to the star).
+    'All recipes': 'M3 6c3-1.5 6-1.5 9 1 3-2.5 6-2.5 9-1v12c-3-1-6-1-9 1-3-2-6-2-9-1zM12 7v13',
+    Appetizers: 'M3 18L13 6l8 5v7zM8 15.5a1 1 0 1 0 .1 0M15 14a1.5 1.5 0 1 0 .1 0M12 11a.8.8 0 1 0 .1 0',
+    Breads: 'M5 11a3.5 3.5 0 0 1 1-7h12a3.5 3.5 0 0 1 1 7v8H5zM9.5 7.5l1 2M13.5 7.5l1 2',
+    Breakfast: 'M2.5 12a6.5 6.5 0 1 0 13 0 6.5 6.5 0 1 0-13 0M15.5 12h6M7 12a2 2 0 1 0 4 0 2 2 0 1 0-4 0',
+    'Main Dishes': 'M3 10h18M5 10v6a4 4 0 0 0 4 4h6a4 4 0 0 0 4-4v-6M9 7c0-2.5 6-2.5 6 0M2 12h3M19 12h3',
+    'Soups & Salads': 'M3 11h18a9 9 0 0 1-18 0zM9 7c0-1.5 1.5-1.5 1.5-3M14 7c0-1.5 1.5-1.5 1.5-3',
+    Sides: 'M15 6l3 3L7 20l-3 1 1-3zM10 12l1.5 1.5M7.5 15l1.5 1.5M16 5c0-1.5 1-2.5 3-2.5M19 8c1.5 0 2.5-1 2.5-3',
+    Desserts: 'M3 19h18v-6L3 15zM3 15l18-8v6M17 4.5a1.2 1.2 0 1 0 .1 0',
+    Other: 'M12 3l2.6 5.4 5.9.8-4.3 4.1 1 5.9L12 16.4 6.8 19.2l1-5.9-4.3-4.1 5.9-.8z',
 };
 export function icon(name) {
     const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -52,7 +63,7 @@ export function icon(name) {
         }
     } else {
         const path = document.createElementNS(svg.namespaceURI, 'path');
-        path.setAttribute('d', ICONS[name]);
+        path.setAttribute('d', ICONS[name] ?? ICONS.Other);
         svg.append(path);
     }
     return svg;

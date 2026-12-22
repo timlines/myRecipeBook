@@ -165,50 +165,167 @@ img {
 
 /* ---------- Search and categories ---------- */
 
-.search {
-    display: block;
-    width: 100%;
+/* The search box holds the category button and, once one is chosen, its chip. */
+.search-box {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 0.25rem;
     max-width: 32rem;
-    margin: 0 auto;
-    padding: 0.7rem 1rem;
+    margin: 0 auto 0.5rem;
+    padding: 0.2rem 0.4rem 0.2rem 0.2rem;
     border: 1px solid var(--muted);
     border-radius: 0.75rem;
     background: var(--card);
+}
+
+.search {
+    flex: 1;
+    min-width: 0;
+    padding: 0.5rem 0.3rem;
+    border: 0;
+    background: none;
     color: var(--text);
     font: inherit;
 }
 
-.categories {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: center;
-    gap: 0.5rem;
-    margin: 1.25rem 0 1.75rem;
+.search:focus-visible {
+    outline: none;
 }
 
-/* Black index tabs, like the dividers in the book. */
-.category {
-    min-height: 2.75rem; /* comfortable tap target */
-    padding: 0.3rem 0.9rem;
+.search-box:focus-within {
+    outline: 3px solid var(--accent);
+    outline-offset: 2px;
+}
+
+.category-button {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 2.75rem;
+    height: 2.75rem;
     border: 0;
-    border-radius: 0.5rem 0.5rem 0 0;
-    background: var(--ink);
-    color: var(--card);
-    font-family: var(--hand);
-    font-size: 1.15rem;
+    border-radius: 0.6rem;
+    background: none;
+    color: var(--ink);
     cursor: pointer;
 }
 
-.category[aria-pressed="true"] {
-    background: #b5cf5a;
-    color: var(--ink);
+.category-button[aria-expanded="true"],
+.category-button:hover {
+    background: var(--paper);
+}
+
+.category-chip {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 0.3rem;
+    max-width: 55%;
+    min-height: 2.25rem;
+    padding: 0 0.5rem 0 0.55rem;
+    border: 0;
+    border-radius: 1.2rem;
+    background: var(--accent);
+    color: var(--card);
+    font-family: var(--hand);
+    font-size: 1.05rem;
+    white-space: nowrap;
+    cursor: pointer;
+}
+
+.category-chip[hidden] {
+    display: none;
+}
+
+.category-chip span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.category-chip .icon {
+    flex: none;
+    width: 1.1rem;
+    height: 1.1rem;
+}
+
+.category-menu {
+    position: absolute;
+    top: calc(100% + 0.4rem);
+    left: 0;
+    z-index: 5;
+    width: min(18rem, 100%);
+    padding: 0.4rem 0;
+    border: 1px solid var(--rule);
+    border-radius: 0.9rem;
+    background: var(--card);
+    box-shadow: var(--shadow);
+}
+
+.category-menu[hidden] {
+    display: none;
+}
+
+.category-option {
+    display: flex;
+    align-items: center;
+    gap: 0.8rem;
+    width: 100%;
+    min-height: 2.9rem;
+    padding: 0 1rem;
+    border: 0;
+    background: none;
+    color: var(--text);
+    font: inherit;
+    font-size: 1.05rem;
+    text-align: left;
+    cursor: pointer;
+}
+
+.category-option:hover,
+.category-option[aria-checked="true"] {
+    background: var(--paper);
+}
+
+.category-option[aria-checked="true"] {
+    color: var(--accent);
+    font-weight: bold;
+}
+
+.category-option span:first-of-type {
+    flex: 1;
+}
+
+/* ---------- Cookbook sections ---------- */
+
+.book-section {
+    margin-top: 1.75rem;
+}
+
+.section-heading {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 1rem;
+    margin: 0 0 1rem;
+    padding-bottom: 0.25rem;
+    border-bottom: 2px solid var(--rule);
+    color: var(--accent);
+    font-family: var(--hand);
+    font-size: 2rem;
+    font-weight: normal;
+    line-height: 1.15;
+}
+
+.section-count {
+    color: var(--muted);
+    font-family: var(--serif);
+    font-size: 0.9rem;
 }
 
 a:focus-visible,
 button:focus-visible,
-.field :focus-visible,
-.search:focus-visible,
-.category:focus-visible {
+.field :focus-visible {
     outline: 3px solid var(--accent);
     outline-offset: 2px;
 }
