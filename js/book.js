@@ -6,7 +6,7 @@ import { callFunction, isSignedIn, photoUrl, readRows, uploadPhoto, userId, writ
 
 const BUNDLED_PATH = 'data/recipes.json';
 const UPLOADED = 'upload-'; // photos added in the app; all others ship with the site in images/
-const COLUMNS = 'id,title,chef,category,yield,photo,source_url,notes,ingredient_groups,instructions,revision,archived_at';
+const COLUMNS = 'id,title,chef,category,yield,photo,source_url,notes,ingredient_groups,instructions,revision,archived_at,steward_id';
 
 let bookPromise; // the book is fetched once, then reused until something changes
 let bookViewer;  // who the cached book was read for: a visitor and each editor see different things
@@ -14,10 +14,13 @@ let bookViewer;  // who the cached book was read for: a visitor and each editor 
 // The database uses snake_case names and has no needsReview column.
 export function toRecipe({ source_url, ingredient_groups, instructions, ...row }) {
     const { id, title, chef, category, yield: amount, photo, notes } = row;
-    return {
+    const recipe = {
         id, title, chef, category, yield: amount, photo, sourceUrl: source_url, notes,
         ingredientGroups: ingredient_groups, instructions, needsReview: [],
     };
+    // Who looks after it (the person who added it). Not a recipe field: never sent back when saving.
+    if (row.steward_id !== undefined) Object.defineProperty(recipe, 'stewardId', { value: row.steward_id });
+    return recipe;
 }
 
 export function toRow({ id, title, chef, category, yield: amount, photo, sourceUrl, notes, ingredientGroups, instructions }) {
@@ -27,16 +30,21 @@ export function toRow({ id, title, chef, category, yield: amount, photo, sourceU
     };
 }
 
-// The book: { live, categories, recipes, archived, revisions, takenIds }.
+// The book: { live, categories, recipes, archived, revisions, takenIds, rights, suggestions }.
 //   recipes   the recipes in the book (archived ones left out)
 //   archived  archived recipes, only for signed-in editors: [{ recipe, archivedAt }]
 //   revisions each recipe's revision by id, as it was when the book was loaded
 //   takenIds  every id in use, archived ones included, so a new recipe never reuses one
+//   rights    for signed-in people: { editor, person, owner, agent, name } (see canManage)
+//   suggestions  for signed-in editors: every suggestion, newest first (visitors never get them)
 async function fetchBook() {
     try {
-        const [categories, rows] = await Promise.all([
+        const signedIn = isSignedIn();
+        const [categories, rows, rights, suggestions] = await Promise.all([
             readRows('categories?select=name&order=position,name'),
             readRows(`recipes?select=${COLUMNS}&order=title`),
+            signedIn ? callFunction('my_rights', {}) : null,
+            signedIn ? readRows('suggestions?select=*&order=created_at.desc') : [],
         ]);
         const live = rows.filter((row) => !row.archived_at);
         return {
@@ -46,13 +54,16 @@ async function fetchBook() {
             archived: rows.filter((row) => row.archived_at).map((row) => ({ recipe: toRecipe(row), archivedAt: row.archived_at })),
             revisions: new Map(rows.map((row) => [row.id, row.revision])),
             takenIds: new Set(rows.map((row) => row.id)),
+            rights: rights ?? { editor: false },
+            suggestions,
         };
     } catch (error) {
         console.warn('Using the bundled cookbook:', error.message);
         const response = await fetch(BUNDLED_PATH);
         if (!response.ok) throw new Error(`Could not load the cookbook (HTTP ${response.status}).`);
         const bundled = await response.json(); // { builtAt, categories, recipes }
-        return { live: false, archived: [], revisions: new Map(), takenIds: new Set(bundled.recipes.map((r) => r.id)), ...bundled };
+        return { live: false, archived: [], revisions: new Map(), takenIds: new Set(bundled.recipes.map((r) => r.id)),
+            rights: { editor: false }, suggestions: [], ...bundled };
     }
 }
 
@@ -76,6 +87,21 @@ export async function readRecipe(id) {
     return row && { recipe: toRecipe(row), revision: row.revision, archived: Boolean(row.archived_at) };
 }
 
+// Owners can change any recipe; a family member, the recipes they added. Everyone else suggests changes.
+export function canManage(book, recipe) {
+    const rights = book.rights ?? {};
+    return Boolean(book.live && rights.editor && (rights.owner || (recipe.stewardId && recipe.stewardId === rights.person)));
+}
+export const isOwner = (book) => Boolean(book.live && book.rights?.owner);
+export const isEditor = (book) => Boolean(book.live && book.rights?.editor);
+export const openSuggestions = (book, recipeId) => book.suggestions
+    .filter((item) => item.status === 'open' && (!recipeId || item.recipe_id === recipeId));
+// Open suggestions this person decides on: on the recipes they can change.
+export function waitingForMe(book) {
+    const byId = new Map([...book.recipes, ...book.archived.map((item) => item.recipe)].map((recipe) => [recipe.id, recipe]));
+    return openSuggestions(book).filter((item) => byId.has(item.recipe_id) && canManage(book, byId.get(item.recipe_id)));
+}
+
 export const photoSource = (name) => (name.startsWith(UPLOADED) ? photoUrl(name) : `images/${name}`);
 
 // What went wrong, in words a family member can act on. Every error keeps its original details.
@@ -91,6 +117,12 @@ function explain(error) {
             ? 'An archived recipe already has that name. Restore it from the Archive page, or choose another name.'
             : 'There is already a recipe with that name.',
         invalid_recipe: `This recipe could not be saved. ${error.message}`,
+        not_steward: 'Only the person who added this recipe, or Kaylee or Tim, can change it. You can suggest a change instead.',
+        not_owner: 'Only Kaylee or Tim can do that.',
+        not_author: 'Only the person who made a suggestion can withdraw it.',
+        suggestion_closed: 'This suggestion was already decided.',
+        suggestion_missing: 'This suggestion was not found.',
+        suggestion_outdated: 'The recipe changed after this suggestion was made.',
     }[error.hint];
     if (error.uncertain) {
         return Object.assign(new Error('We could not confirm whether that was saved. Check the recipe before trying again.'),
@@ -135,6 +167,47 @@ export async function saveRecipe(recipe, { isNew, baseRevision, newPhoto, note }
             if (now && (isNew || now.revision !== baseRevision) && sameRecipe(now.recipe, saved)) return now.revision;
         }
         throw explain(error);
+    } finally {
+        forgetBook();
+    }
+}
+
+// ---------- Suggestions ----------
+
+// Sends a suggested version of a recipe. baseRevision is the revision the suggestion started from.
+export async function suggestChange(recipe, { baseRevision, newPhoto, note } = {}) {
+    const proposed = { ...recipe };
+    if (newPhoto) {
+        proposed.photo = `${UPLOADED}${crypto.randomUUID()}.jpg`;
+        await uploadPhoto(proposed.photo, newPhoto);
+    }
+    try {
+        return await run('suggest_change', { id: recipe.id, expected_revision: baseRevision ?? null, recipe: toRow(proposed), note });
+    } finally {
+        forgetBook();
+    }
+}
+
+// revision: the recipe's revision as the steward saw it. overNewerChanges: they looked again and still accept.
+export async function acceptSuggestion(suggestion, revision, { note, overNewerChanges = false } = {}) {
+    try {
+        return await run('accept_suggestion', { suggestion_id: suggestion.id, expected_revision: revision, note, over_newer_changes: overNewerChanges });
+    } finally {
+        forgetBook();
+    }
+}
+
+export async function declineSuggestion(suggestion, note) {
+    try {
+        return await run('decline_suggestion', { suggestion_id: suggestion.id, note });
+    } finally {
+        forgetBook();
+    }
+}
+
+export async function withdrawSuggestion(suggestion) {
+    try {
+        return await run('withdraw_suggestion', { suggestion_id: suggestion.id });
     } finally {
         forgetBook();
     }

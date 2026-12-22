@@ -14,7 +14,7 @@ save() {  # $1 = notes text, $2 = seconds to hold the lock before committing
       commit;" >/dev/null 2>"/tmp/save-$1.err" && echo "$1 saved" || echo "$1 refused: $(grep -o 'Someone else changed this recipe' /tmp/save-$1.err || cat /tmp/save-$1.err)"
 }
 $PSQL -c "insert into auth.users (id) values ('00000000-0000-0000-0000-00000000000a') on conflict do nothing;
-          insert into public.editors (user_id) values ('00000000-0000-0000-0000-00000000000a') on conflict do nothing"
+          insert into public.editors (user_id, is_owner) values ('00000000-0000-0000-0000-00000000000a', true) on conflict do nothing"
 save first 2 & sleep 0.5
 save second 0
 wait

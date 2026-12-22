@@ -7,7 +7,7 @@
 // Hash links work on any static host (Vercel included) with no server routing,
 // and the browser's Back button returns to the gallery for free.
 import { archivePage } from './archive.js';
-import { forgetBook, loadBook, photoSource } from './book.js';
+import { canManage, forgetBook, isEditor, isOwner, loadBook, photoSource, waitingForMe } from './book.js';
 import { button, element, link } from './dom.js';
 import { loginPage, recipeForm } from './editor.js';
 import { managePage } from './manage.js';
@@ -16,6 +16,7 @@ import { findRecipes } from './search.js';
 import { awakeButton, closeDrawer, closeFind, icon, openDrawer, recipeActions, rememberRecent } from './nav.js';
 import { removeCover, showCover } from './cover.js';
 import { settingsPage } from './settings.js';
+import { suggestionsPage, suggestionsSection } from './suggestions.js';
 import { isSignedIn } from './supabase.js';
 import { keepAwakeOnRecipe, stopKeepingAwake } from './wake-lock.js';
 
@@ -245,6 +246,11 @@ function renderRecipe(recipe, book) {
         article.append(source);
     }
 
+    if (isEditor(book)) {
+        const suggestions = suggestionsSection(recipe, book, showCurrentPage);
+        if (suggestions) article.append(suggestions);
+    }
+
     document.title = `${recipe.title} | ${SITE_NAME}`;
     container.replaceChildren(savedCopyNotice(book), article);
     // Keep Screen Awake: a sun beside … shows it (filled while the screen is kept on) and switches it.
@@ -274,8 +280,16 @@ function renderEditorPage(route, book) {
     const [, page, id] = route.split('/');
     if (page === 'login') location.hash = '#';
     else if (page === 'new') container.replaceChildren(recipeForm(book));
-    else if (page === 'edit') container.replaceChildren(recipeForm(book, findRecipe(book, id)));
-    else if (page === 'manage') container.replaceChildren(managePage(book, showCurrentPage));
+    else if (page === 'edit') {
+        const recipe = findRecipe(book, id);
+        // Someone who can't change this recipe gets the suggestion form instead.
+        container.replaceChildren(recipeForm(book, recipe, { suggest: !canManage(book, recipe) }));
+    } else if (page === 'suggest') container.replaceChildren(recipeForm(book, findRecipe(book, id), { suggest: true }));
+    else if (page === 'suggestions') container.replaceChildren(suggestionsPage(book, showCurrentPage));
+    else if (page === 'manage') {
+        if (!isOwner(book)) throw new Error('Only Kaylee or Tim can manage categories.');
+        container.replaceChildren(managePage(book, showCurrentPage));
+    }
     else if (page === 'archive') container.replaceChildren(archivePage(book, showCurrentPage));
     else throw new Error('There is no page here.');
     document.title = SITE_NAME;
@@ -295,6 +309,8 @@ async function showCurrentPage() {
         closeFind();
         stopKeepingAwake();
         pageActions.replaceChildren();
+        // A dot on ☰ when suggestions are waiting for this person.
+        document.getElementById('menu-button')?.classList.toggle('has-news', isEditor(book) && waitingForMe(book).length > 0);
         if (!route) renderGallery(book);
         else if (route === '/settings') {
             container.replaceChildren(settingsPage(book, showCurrentPage));

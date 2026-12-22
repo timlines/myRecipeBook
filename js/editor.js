@@ -1,11 +1,12 @@
 // The pages for signing in and for adding or editing a recipe.
-import { archiveRecipe, forgetBook, loadBook, photoSource, readRecipe, saveRecipe } from './book.js';
+import { archiveRecipe, forgetBook, loadBook, photoSource, readRecipe, saveRecipe, suggestChange, toRow } from './book.js';
 import { button, element, field, link, storage } from './dom.js';
 import { parseIngredients, parseSteps, slugify, toLine } from './ingredient-text.js';
 import { shrinkPhoto } from './photo.js';
 import { checkRecipe } from './recipe-format.js';
 import { formatIngredient } from './measurements.js';
 import { signIn, userId } from './supabase.js';
+import { toast } from './nav.js';
 
 // Runs an action with its button disabled, showing any problem in "message".
 export async function attempt(control, message, action) {
@@ -104,13 +105,17 @@ function latestVersion(recipe, archived) {
 }
 
 const sameJson = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+// The same value whatever order its keys are in.
+const sortedJson = (value) => JSON.stringify(value, (key, item) => (item && typeof item === 'object' && !Array.isArray(item)
+    ? Object.fromEntries(Object.keys(item).sort().map((name) => [name, item[name]])) : item));
 
 // Shows the form for a new recipe, or for "original" when editing.
-export function recipeForm(book, original) {
+// With suggest, nothing is saved to the recipe: the form sends a suggestion for its steward to accept or decline.
+export function recipeForm(book, original, { suggest = false } = {}) {
     // Unsaved typing is kept on this device, because phones often reload a page after switching apps.
     // Each person's drafts are kept apart, and a draft remembers the revision it started from.
-    const draftKey = `recipes-draft-${userId()}-${original?.id ?? 'new'}`;
-    const olderDraftKey = `recipes-draft-${original?.id ?? 'new'}`; // drafts saved before revisions existed
+    const draftKey = `recipes-draft-${userId()}-${original?.id ?? 'new'}${suggest ? '-suggest' : ''}`;
+    const olderDraftKey = suggest ? draftKey : `recipes-draft-${original?.id ?? 'new'}`; // drafts saved before revisions existed
     let draft = storage.get(draftKey);
     // A draft saved before revisions existed: its starting revision is unknown, so it is treated as out of date.
     // It is opened only when this person has no newer draft, and kept under its old name until its content
@@ -132,6 +137,7 @@ export function recipeForm(book, original) {
         steps: (original?.instructions ?? []).join('\n'),
         notes: original?.notes ?? '',
         sourceUrl: original?.sourceUrl ?? '',
+        why: '',
     };
 
     const form = element('form', undefined, 'form');
@@ -145,6 +151,8 @@ export function recipeForm(book, original) {
     const steps = field('Instructions', 'textarea', { value: start.steps, rows: 8 }, 'One step per line');
     const notes = field('Notes', 'textarea', { value: start.notes, rows: 3 });
     const source = field('Link to original', 'input', { type: 'url', value: start.sourceUrl, placeholder: 'https://' });
+    const why = field('What did you change, and why? (optional)', 'textarea', { value: start.why ?? '', rows: 2 },
+        'The person who looks after this recipe sees this with your suggestion.');
     // Some family recipes came in without directions. They can still be edited before those are added.
     const needsSteps = !original || original.instructions.length > 0;
     [title, category, ...(needsSteps ? [steps] : [])].forEach(markRequired);
@@ -203,6 +211,7 @@ export function recipeForm(book, original) {
             title: title.control.value, category: category.control.value, chef: chef.control.value,
             yield: amount.control.value, groups: readGroups(), steps: steps.control.value,
             notes: notes.control.value, sourceUrl: source.control.value,
+            ...(suggest ? { why: why.control.value } : {}),
         };
     }
     // Removes a stored draft only if it still holds what this form holds. Another tab's newer typing for the
@@ -281,7 +290,7 @@ export function recipeForm(book, original) {
 
     // ---------- Buttons ----------
     const message = problemMessage();
-    save = element('button', 'Save recipe', 'primary');
+    save = element('button', suggest ? 'Send suggestion' : 'Save recipe', 'primary');
     const done = original ? `#${original.id}` : '#';
     const cancel = button('Cancel', 'secondary', () => {
         if (storage.get(draftKey) && !confirm('Leave without saving your changes?')) return;
@@ -291,7 +300,7 @@ export function recipeForm(book, original) {
     });
     const actions = element('div', undefined, 'actions');
     actions.append(save, cancel);
-    if (original) {
+    if (original && !suggest) {
         // Recipes are never deleted. Archiving hides one from the book; it can be restored from the Archive page.
         const archive = button('Archive recipe', 'secondary', () => {
             if (!confirm(`Archive ${original.title}? It will be hidden from the book. You can restore it from the Archive page.`)) return;
@@ -334,6 +343,20 @@ export function recipeForm(book, original) {
             };
             const { errors } = checkRecipe(recipe, book.categories);
             if (errors.length) throw new Error(`Please fix: ${errors.join('; ')}.`);
+            if (suggest) {
+                const fields = (item) => sortedJson({ ...toRow(item), photo: item === recipe && newPhoto ? 'new' : item.photo });
+                if (fields(recipe) === fields(original)) throw new Error('This is the same as the recipe now. Change something before sending.');
+                try {
+                    await suggestChange(recipe, { baseRevision, newPhoto, note: values.why.trim() });
+                } catch (error) {
+                    if (error.hint === 'revision_conflict' || error.hint === 'recipe_archived') showChanged(await readLatest());
+                    throw error;
+                }
+                dropDraftIfMine(draftKey, values);
+                location.hash = `#${recipe.id}`;
+                toast('Suggestion sent. The person who looks after this recipe will see it.');
+                return;
+            }
             let revision;
             try {
                 revision = await saveRecipe(recipe, { isNew: !original, baseRevision, newPhoto });
@@ -367,9 +390,11 @@ export function recipeForm(book, original) {
         });
     });
 
-    form.append(element('h1', original ? 'Edit recipe' : 'Add a recipe'), notice, draftWarning, title.wrapper, category.wrapper,
+    const heading = suggest ? `Suggest a change: ${original.title}` : original ? 'Edit recipe' : 'Add a recipe';
+    const intro = suggest ? [element('p', 'Change anything below. Nothing changes in the book until the person who looks after this recipe accepts it.', 'hint')] : [];
+    form.append(element('h1', heading), ...intro, notice, draftWarning, title.wrapper, category.wrapper,
         photo.wrapper, photoMessage, photoBox, groups,
         button('Add another group', 'secondary', () => addGroup({ name: '', text: '' })),
-        steps.wrapper, chef.wrapper, amount.wrapper, notes.wrapper, source.wrapper, message, actions);
+        steps.wrapper, chef.wrapper, amount.wrapper, notes.wrapper, source.wrapper, ...(suggest ? [why.wrapper] : []), message, actions);
     return form;
 }

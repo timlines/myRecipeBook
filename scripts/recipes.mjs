@@ -13,7 +13,7 @@ import { fileURLToPath } from 'node:url';
 import { parseEnv } from 'node:util';
 import { findRecipes } from '../js/search.js';
 import { signOut } from '../js/supabase.js';
-import { applyPlan, checkAgentLogin, describePlan, planBatch, readCookbook, signInAgent } from './recipe-actions.mjs';
+import { applyPlan, checkAgentLogin, describePlan, planBatch, readCookbook, signInAgent, suggestionChanges } from './recipe-actions.mjs';
 
 const toJson = (value) => `${JSON.stringify(value, null, 2)}\n`;
 
@@ -98,6 +98,23 @@ export async function main(args, { root, log = console.log, ask = process.stdin.
         log(toJson({ revision: book.revisions[recipe.id], ...recipe }));
         return 0;
     }
+    if (command === 'suggestions') {
+        await login(); // suggestions are for signed-in editors only
+        try {
+            const book = await readCookbook();
+            const byId = new Map([...book.recipes, ...book.archived].map((recipe) => [recipe.id, recipe]));
+            for (const item of book.suggestions) {
+                const recipe = byId.get(item.recipe_id);
+                const { changed } = suggestionChanges(item, recipe);
+                const older = book.revisions[item.recipe_id] !== item.base_revision ? ' | OLDER than the recipe' : '';
+                log(`#${item.id} | ${recipe?.title ?? item.recipe_id} (revision ${book.revisions[item.recipe_id]}) | from ${item.author_name} | changes ${changed.join(', ') || 'nothing now'}${older}${item.note ? ` | "${item.note}"` : ''}`);
+            }
+            log(`${book.suggestions.length} open suggestion(s)`);
+            return 0;
+        } finally {
+            await signOut();
+        }
+    }
     if (command === 'check-login') {
         const { stage } = await checkAgentLogin(...agentLogin());
         log(stage === 'with-history'
@@ -123,7 +140,7 @@ export async function main(args, { root, log = console.log, ask = process.stdin.
             await signOut();
         }
     }
-    log('Use: list [words] | show <id> | refresh | run <batch.json> | check-login');
+    log('Use: list [words] | show <id> | suggestions | refresh | run <batch.json> | check-login');
     return 1;
 
     async function runBatch(batch, batchPath, photos) {

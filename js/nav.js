@@ -2,9 +2,9 @@
 //   ☰ (top left, every page) opens a drawer: Pinned, Recent, All recipes, More (editors), and along the
 //     bottom Settings, a search box and, for editors, New recipe.
 //   … (top right, recipe pages) opens that recipe's actions: Pin, Find in recipe, Share, Keep screen awake,
-//     and for editors Edit, New recipe and Archive.
+//     and for family editors New recipe plus Edit and Archive (their own recipes; owners: any) or Suggest a change.
 // Pins and recent recipes are per device, kept in this browser.
-import { archiveRecipe } from './book.js';
+import { archiveRecipe, canManage, isEditor, isOwner, waitingForMe } from './book.js';
 import { button, element, link, storage } from './dom.js';
 import { findRecipes } from './search.js';
 import { isSignedIn } from './supabase.js';
@@ -114,7 +114,7 @@ function recipeLinks(recipes) {
 export function openDrawer(book) {
     if (drawer) return closeDrawer();
     openedFrom = document.activeElement;
-    const signedIn = book.live && isSignedIn();
+    const signedIn = isEditor(book);
     const byId = new Map(book.recipes.map((recipe) => [recipe.id, recipe]));
     const pick = (key) => ids(key).map((id) => byId.get(id)).filter(Boolean);
 
@@ -138,8 +138,13 @@ export function openDrawer(book) {
     if (!pinned.length && !recent.length) browse.append(element('p', 'Recipes you open or pin appear here.', 'drawer-empty'));
     browse.append(link(`All recipes (${book.recipes.length})`, '#', 'menu-row all-recipes'));
     if (signedIn) {
-        browse.append(element('h2', 'More', 'drawer-label'), link('Archive', '#/archive', 'menu-row'), link('Manage', '#/manage', 'menu-row'));
-    } else if (book.live) {
+        const waiting = waitingForMe(book).length;
+        const suggestions = link('Suggestions', '#/suggestions', 'menu-row');
+        if (waiting) suggestions.append(element('span', String(waiting), 'badge'));
+        suggestions.setAttribute('aria-label', waiting ? `Suggestions, ${waiting} waiting for you` : 'Suggestions');
+        browse.append(element('h2', 'More', 'drawer-label'), suggestions, link('Archive', '#/archive', 'menu-row'));
+        if (isOwner(book)) browse.append(link('Manage', '#/manage', 'menu-row'));
+    } else if (book.live && !isSignedIn()) {
         browse.append(link('Sign in to edit', '#/login', 'menu-row'));
     }
     const results = element('div');
@@ -224,7 +229,7 @@ function onActionsKey(event) {
 
 // The … button for a recipe page. onChanged() reloads the page after an action that changes the cookbook.
 export function recipeActions({ recipe, book, article, onChanged }) {
-    const signedIn = book.live && isSignedIn();
+    const signedIn = isEditor(book);
     const more = button(undefined, 'round-button');
     more.id = 'page-actions-button';
     more.setAttribute('aria-label', 'Recipe actions');
@@ -241,11 +246,15 @@ export function recipeActions({ recipe, book, article, onChanged }) {
             menuRow('Find in recipe', 'find', act(() => findInRecipe(article))),
             menuRow('Share', 'share', act(() => share(recipe))),
         );
-        if (signedIn) {
+        if (signedIn && canManage(book, recipe)) {
             menu.append(element('hr'),
                 menuRow('Edit recipe', 'edit', act(() => { location.hash = `#/edit/${encodeURIComponent(recipe.id)}`; })),
                 menuRow('New recipe', 'plus', act(() => { location.hash = '#/new'; })),
                 menuRow('Archive', 'archive', act(() => archive(recipe, book, onChanged)), 'danger-row'));
+        } else if (signedIn) {
+            menu.append(element('hr'),
+                menuRow('Suggest a change', 'edit', act(() => { location.hash = `#/suggest/${encodeURIComponent(recipe.id)}`; })),
+                menuRow('New recipe', 'plus', act(() => { location.hash = '#/new'; })));
         }
         for (const row of menu.querySelectorAll('button')) row.setAttribute('role', 'menuitem');
         const backdrop = button(undefined, 'actions-backdrop', closeActions);

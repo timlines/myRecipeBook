@@ -69,3 +69,26 @@ $PSQL -f "$MIG/20261221090000_revisions_versions_archive.sql"
 agents=$($PSQL -c "select count(*) from public.editors where is_agent")
 [ "$agents" = "0" ] || fail "R5: guessed an agent: $agents"
 echo "ok R5 with two accounts that cannot delete, no one is guessed to be the agent"
+
+# ---------- Family roles (20261223090000): undo keeps every suggestion and name; applying again picks them up ----------
+FAM=20261223090000_family_roles_and_suggestions
+JESS=00000000-0000-0000-0000-0000000000a4
+"$here/reset.sh" "${1:-}"
+$PSQL -c "insert into auth.users (id) values ('$TIM'), ('$JESS');
+          insert into public.editors (user_id, is_owner, display_name) values ('$TIM', true, 'Tim'), ('$JESS', false, 'Jess');
+          insert into public.recipes (id, title, category, ingredient_groups, instructions)
+          select 'pancakes', 'Pancakes', 'Breakfast', '[]', '[]' where not exists (select 1 from public.recipes where id = 'pancakes')"
+rev=$($PSQL -c "select revision from public.recipes where id = 'pancakes'")
+$PSQL -c "begin; $(as $JESS) select public.suggest_change('pancakes', $rev, '{\"title\":\"Pancakes\",\"category\":\"Breakfast\",\"notes\":\"Buttermilk\",\"ingredient_groups\":[],\"instructions\":[]}'); commit;" >/dev/null
+$PSQL -f "$DOWN/$FAM.down.sql"
+# Phase A again: any editor saves any recipe, and nobody reads suggestions; the suggestion is kept.
+r=$($PSQL -c "begin; $(as $JESS) select public.save_recipe('pancakes', $rev, '{\"title\":\"Pancakes\",\"category\":\"Breakfast\",\"ingredient_groups\":[],\"instructions\":[\"Mix.\"]}') ->> 'revision'; commit;" | grep -v "{")
+hidden=$($PSQL -c "begin; $(as $JESS) select count(*) from public.suggestions; commit;" 2>&1 || true)
+kept=$($PSQL -c "select count(*) || ':' || (select display_name from public.editors where user_id = '$JESS') from public.suggestions")
+[ "$r" = "$((rev + 1))" ] && [[ "$hidden" == *"permission denied"* ]] && [ "$kept" = "1:Jess" ] || fail "R6 after undo: $r | $hidden | $kept"
+echo "ok R6 undoing family roles restores Phase A saving, hides suggestions, and keeps every suggestion and name"
+$PSQL -f "$MIG/$FAM.sql"
+seen=$($PSQL -c "begin; $(as $JESS) select count(*) from public.suggestions; commit;" | grep -v "{")
+mine=$($PSQL -c "begin; $(as $JESS) select public.save_recipe('pancakes', $((rev + 1)), '{\"title\":\"x\",\"category\":\"Breakfast\",\"ingredient_groups\":[],\"instructions\":[]}'); commit;" 2>&1 || true)
+[ "$seen" = "1" ] && [[ "$mine" == *"steward or an owner"* ]] || fail "R7 after re-apply: $seen | $mine"
+echo "ok R7 applying family roles again brings the kept suggestion back and the steward rules with it"

@@ -7,8 +7,9 @@
 // With history, every recipe gets a version for its current state (after any extra versions given), as the database does,
 // and visitors are refused the history table exactly as the real grants refuse them.
 // pageLimit: the most rows the server returns per request, whatever the request asks for.
+// me: who the signed-in person is for my_rights and stewards (an owner by default; family: { owner: false, ... }).
 export function fakeSupabase({ recipes = [], categories = ['Breads', 'Desserts'], password = 'right', agent = true, owner = false,
-    history = true, versions = [], pageLimit = Infinity } = {}) {
+    history = true, versions = [], pageLimit = Infinity, me = { person: 'kaylee', owner: true, name: 'Kaylee' } } = {}) {
     let clock = Date.UTC(2026, 11, 20);
     const stamp = () => new Date(clock += 1000).toISOString().replace('Z', '456+00:00');
     const rearrange = (value) => {
@@ -22,7 +23,7 @@ export function fakeSupabase({ recipes = [], categories = ['Breads', 'Desserts']
     const store = (row, revision = 1) => ({ ...row, ingredient_groups: rearrange(row.ingredient_groups), revision, updated_at: stamp() });
     const fake = {
         recipes: recipes.map((row) => ({ archived_at: null, ...store(row) })), photos: new Map(), log: [],
-        recipe_versions: [], historyBroken: false,
+        recipe_versions: [], historyBroken: false, suggestions: [], me,
         offlineAfter: Infinity, beforeWrite: null, loseAnswer: false, notEditor: false,
         categories: categories.map((name, index) => ({ name, position: index + 1 })),
         // Someone else saves in the app, at any moment.
@@ -51,11 +52,55 @@ export function fakeSupabase({ recipes = [], categories = ['Breads', 'Desserts']
     const reply = (data, status = 200) => new Response(JSON.stringify(data), { status });
     const refuse = (status, hint, details) => reply({ code: `PT${status}`, message: hint, hint, details: details && JSON.stringify(details) }, status);
 
+    const manages = (row) => fake.me.owner || (row.steward_id && row.steward_id === fake.me.person);
+    const openSuggestion = (id) => {
+        const s = fake.suggestions.find((item) => item.id === id);
+        if (!s) return [null, refuse(404, 'suggestion_missing')];
+        if (s.status !== 'open') return [null, refuse(409, 'suggestion_closed', { status: s.status })];
+        return [s];
+    };
+    const decide = (s, status, note) => Object.assign(s, { status, decided_by: fake.me.person, decided_by_name: fake.me.name,
+        decided_at: stamp(), decision_note: note ?? '' });
     const functions = {
+        my_rights: () => reply({ editor: true, person: fake.me.person, owner: fake.me.owner, agent: false, name: fake.me.name }),
+        suggest_change({ id, expected_revision: expected, recipe, note }) {
+            const row = fake.find(id);
+            if (!row) return refuse(404, 'recipe_missing');
+            if (row.revision !== expected) return refuse(409, 'revision_conflict', { current_revision: row.revision });
+            if (row.archived_at) return refuse(422, 'recipe_archived');
+            if (JSON.stringify(rearrange(pick(recipe))) === JSON.stringify(rearrange(pick(row)))) return refuse(422, 'invalid_recipe');
+            const s = { id: fake.suggestions.length + 1, recipe_id: id, author_id: fake.me.person, author_name: fake.me.name,
+                base_revision: row.revision, proposed: pick(recipe), note: note ?? '', status: 'open', created_at: stamp() };
+            fake.suggestions.unshift(s);
+            return reply(s);
+        },
+        accept_suggestion({ suggestion_id: id, expected_revision: expected, over_newer_changes: over }) {
+            const [s, problem] = openSuggestion(id);
+            if (!s) return problem;
+            const row = fake.find(s.recipe_id);
+            if (row.revision !== expected) return refuse(409, 'revision_conflict', { current_revision: row.revision });
+            if (!manages(row)) return refuse(403, 'not_steward');
+            if (row.revision !== s.base_revision && !over) return refuse(409, 'suggestion_outdated', { base_revision: s.base_revision, current_revision: row.revision });
+            Object.assign(row, store(s.proposed, row.revision + 1));
+            decide(s, 'accepted').accepted_revision = row.revision;
+            return reply({ recipe: row, suggestion_id: s.id });
+        },
+        decline_suggestion({ suggestion_id: id, note }) {
+            const [s, problem] = openSuggestion(id);
+            if (!s) return problem;
+            if (!manages(fake.find(s.recipe_id))) return refuse(403, 'not_steward');
+            return reply(decide(s, 'declined', note));
+        },
+        withdraw_suggestion({ suggestion_id: id }) {
+            const [s, problem] = openSuggestion(id);
+            if (!s) return problem;
+            if (s.author_id !== fake.me.person) return refuse(403, 'not_author');
+            return reply(decide(s, 'withdrawn'));
+        },
         create_recipe({ recipe }) {
             const existing = fake.find(recipe.id);
             if (existing) return refuse(409, 'id_taken', { archived: Boolean(existing.archived_at) });
-            const row = { id: recipe.id, archived_at: null, ...store(pick(recipe)) };
+            const row = { id: recipe.id, archived_at: null, steward_id: fake.me.person, ...store(pick(recipe)) };
             fake.recipes.push(row);
             return reply(row);
         },
@@ -65,6 +110,7 @@ export function fakeSupabase({ recipes = [], categories = ['Breads', 'Desserts']
             if (expected === null || expected === undefined || row.revision !== expected) {
                 return refuse(409, 'revision_conflict', { current_revision: row.revision });
             }
+            if (!manages(row)) return refuse(403, 'not_steward');
             if (row.archived_at) return refuse(422, 'recipe_archived');
             Object.assign(row, store(pick(recipe), row.revision + 1));
             return reply(row);
@@ -85,6 +131,7 @@ export function fakeSupabase({ recipes = [], categories = ['Breads', 'Desserts']
         const row = fake.find(id);
         if (!row) return refuse(404, 'recipe_missing');
         if (row.revision !== expected) return refuse(409, 'revision_conflict', { current_revision: row.revision });
+        if (!manages(row)) return refuse(403, 'not_steward');
         if (Boolean(row.archived_at) === archived) return reply(row);
         Object.assign(row, { archived_at: archived ? stamp() : null, revision: row.revision + 1, updated_at: stamp() });
         return reply(row);
@@ -118,6 +165,7 @@ export function fakeSupabase({ recipes = [], categories = ['Breads', 'Desserts']
             return response;
         };
 
+        if (pathname === '/rest/v1/rpc/my_rights' && (!signedIn || fake.notEditor)) return reply({ editor: false });
         if (pathname.startsWith('/rest/v1/rpc/')) {
             const run = functions[pathname.split('/').pop()];
             return answer(run ? run(JSON.parse(body)) : reply({ message: 'no such function' }, 404));
@@ -131,6 +179,8 @@ export function fakeSupabase({ recipes = [], categories = ['Breads', 'Desserts']
             return reply({});
         }
         const table = pathname.split('/').pop();
+        // Suggestions are for signed-in editors only: the real grants refuse visitors outright.
+        if (table === 'suggestions' && !signedIn) return reply({ code: '42501', message: 'permission denied for table suggestions' }, 401);
         if (table === 'recipe_versions') {
             if (!history) return reply({ code: 'PGRST205', message: 'Could not find the table' }, 404);
             if (fake.historyBroken) return reply({ message: 'server error' }, 500);

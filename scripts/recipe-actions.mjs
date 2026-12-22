@@ -8,13 +8,13 @@ import { isDeepStrictEqual } from 'node:util';
 import { addCategory, renameCategory, toRecipe, toRow } from '../js/book.js';
 import { toLine } from '../js/ingredient-text.js';
 import { checkRecipe } from '../js/recipe-format.js';
-import { callFunction, readRows, signIn, signOut, uploadPhoto, writeRows } from '../js/supabase.js';
+import { callFunction, isSignedIn, readRows, signIn, signOut, uploadPhoto, writeRows } from '../js/supabase.js';
 
 const UPLOADED = 'upload-'; // the app's prefix for photos kept in Supabase
 const MAX_PHOTO_BYTES = 2097152; // the storage bucket refuses anything larger
 const MAX_ROWS = 1000; // Supabase returns no more than this at once
 const EDITABLE = ['title', 'chef', 'category', 'yield', 'sourceUrl', 'notes', 'ingredientGroups', 'instructions', 'photo'];
-const BATCH_KEYS = ['add', 'recipes', 'edit', 'archive', 'restore', 'photos', 'categories'];
+const BATCH_KEYS = ['add', 'recipes', 'edit', 'archive', 'restore', 'photos', 'categories', 'suggest', 'accept', 'decline', 'withdraw'];
 const COLUMNS = 'id,title,chef,category,yield,photo,source_url,notes,ingredient_groups,instructions,revision,archived_at';
 const CATEGORY_KEYS = ['add', 'rename', 'order'];
 
@@ -62,13 +62,15 @@ function withRevision(row) {
     return { recipe: toRecipe(row), revision: row.revision, archived: Boolean(row.archived_at) };
 }
 
-// Returns { categories, recipes, archived, revisions }.
+// Returns { categories, recipes, archived, revisions, suggestions }.
 //   recipes   the recipes in the book; archived: the archived ones (seen only when signed in)
 //   revisions each recipe's revision by id, which every edit, archive or restore must name
+//   suggestions  open suggestions, oldest first (signed in only; visitors never see them)
 export async function readCookbook() {
-    const [categories, rows] = await Promise.all([
+    const [categories, rows, suggestions] = await Promise.all([
         readRows('categories?select=name&order=position,name'),
         readRows(`recipes?select=${COLUMNS}&order=title,id`),
+        isSignedIn() ? readRows('suggestions?select=*&status=eq.open&order=created_at') : [],
     ]);
     if (rows.length >= MAX_ROWS) throw new Error('The cookbook is too big to read in one go, so nothing was done.');
     const found = rows.map(withRevision);
@@ -77,7 +79,14 @@ export async function readCookbook() {
         recipes: found.filter(({ archived }) => !archived).map(({ recipe }) => recipe),
         archived: found.filter(({ archived }) => archived).map(({ recipe }) => recipe),
         revisions: Object.fromEntries(found.map(({ recipe, revision }) => [recipe.id, revision])),
+        suggestions,
     };
+}
+
+// What a suggestion changes, by field, compared with the recipe as it is now.
+export function suggestionChanges(suggestion, recipe) {
+    const proposed = toRecipe({ id: suggestion.recipe_id, ...suggestion.proposed });
+    return { proposed, changed: recipe ? EDITABLE.filter((field) => !same(proposed[field], recipe[field])) : [] };
 }
 
 async function readOne(id) {
@@ -116,7 +125,8 @@ const asLines = (field, value) => {
 // photos is a Map of recipe id to the JPEG's bytes.
 // problems stop the whole batch. skipped items are left alone while the rest go ahead.
 export function planBatch(batch, book, photos = new Map()) {
-    const plan = { categories: [], add: [], edit: [], archive: [], restore: [], rename: [], order: null, done: [], skipped: [], notes: [], problems: [], nextPosition: book.categories.length + 1 };
+    const plan = { categories: [], add: [], edit: [], archive: [], restore: [], rename: [], order: null, suggest: [], accept: [], decline: [], withdraw: [],
+        done: [], skipped: [], notes: [], problems: [], nextPosition: book.categories.length + 1 };
     const { problems, skipped, done, notes } = plan;
     const live = new Map(book.recipes.map((recipe) => [recipe.id, recipe]));
     const archived = new Map((book.archived ?? []).map((recipe) => [recipe.id, recipe]));
@@ -196,6 +206,62 @@ export function planBatch(batch, book, photos = new Map()) {
             plan[kind].push({ id, title: recipe.title, revision });
         }
     }
+    // Suggestions. suggest: { id, revision, set, note } proposes a change for the recipe's steward to decide.
+    // accept: { suggestion, revision, overNewerChanges? }, decline: { suggestion, note? }, withdraw: { suggestion }.
+    for (const { id, revision, set = {}, note = '', ...extra } of batch.suggest ?? []) {
+        once(id);
+        const wrong = [...Object.keys(extra), ...Object.keys(set).filter((field) => !EDITABLE.includes(field) || field === 'photo')];
+        if (wrong.length) { problems.push(`${id}: a suggestion cannot change "${wrong.join('", "')}"`); continue; }
+        if (!revision) { problems.push(`${id}: needs the "revision" it had when it was read`); continue; }
+        const before = live.get(id);
+        if (!before) { skipped.push(`${id}: ${archived.has(id) ? 'archived' : 'no longer in the cookbook'}`); continue; }
+        const after = { ...before, ...set };
+        const changed = EDITABLE.filter((field) => !same(before[field], after[field]));
+        if (!changed.length) { problems.push(`${before.title}: the suggestion changes nothing`); continue; }
+        if (book.revisions[id] !== revision) { skipped.push(`${before.title}: someone changed it since it was last read`); continue; }
+        if (check(after)) plan.suggest.push({ id, title: before.title, revision, before, after, changed, note });
+    }
+    const openById = new Map((book.suggestions ?? []).map((item) => [item.id, item]));
+    const decided = new Set();
+    const findOpen = (kind, suggestion) => {
+        if (!Number.isInteger(suggestion)) { problems.push(`${kind}: "suggestion" must be a suggestion's number`); return null; }
+        if (decided.has(suggestion)) { problems.push(`suggestion ${suggestion}: included more than once`); return null; }
+        decided.add(suggestion);
+        const found = openById.get(suggestion);
+        if (!found) skipped.push(`suggestion ${suggestion}: not open (already decided, withdrawn, or not found)`);
+        return found;
+    };
+    const recipeOf = (item) => live.get(item.recipe_id) ?? archived.get(item.recipe_id);
+    for (const { suggestion, revision, overNewerChanges = false, ...extra } of batch.accept ?? []) {
+        if (Object.keys(extra).length) { problems.push(`suggestion ${suggestion}: accept takes "suggestion", "revision" and "overNewerChanges"`); continue; }
+        const item = findOpen('accept', suggestion);
+        if (!item) continue;
+        const recipe = live.get(item.recipe_id);
+        if (!recipe) { skipped.push(`suggestion ${suggestion}: its recipe is archived or gone`); continue; }
+        if (!revision) { problems.push(`suggestion ${suggestion}: needs the recipe's "revision" as it was read`); continue; }
+        if (book.revisions[recipe.id] !== revision) { skipped.push(`${recipe.title}: someone changed it since it was last read`); continue; }
+        if (item.base_revision !== revision && overNewerChanges !== true) {
+            skipped.push(`${recipe.title}: suggestion ${suggestion} is older than the recipe; accepting would replace newer changes. Add "overNewerChanges": true only if that is wanted.`);
+            continue;
+        }
+        if (item.base_revision !== revision) notes.push(`${recipe.title}: accepting suggestion ${suggestion} replaces changes made after it`);
+        const { proposed, changed } = suggestionChanges(item, recipe);
+        plan.accept.push({ suggestion, revision, overNewerChanges: item.base_revision !== revision, title: recipe.title, author: item.author_name, before: recipe, after: proposed, changed });
+    }
+    for (const { suggestion, note = '', ...extra } of batch.decline ?? []) {
+        if (Object.keys(extra).length) { problems.push(`suggestion ${suggestion}: decline takes "suggestion" and "note"`); continue; }
+        const item = findOpen('decline', suggestion);
+        if (item) plan.decline.push({ suggestion, note, title: recipeOf(item)?.title ?? item.recipe_id, author: item.author_name });
+    }
+    for (const { suggestion, ...extra } of batch.withdraw ?? []) {
+        if (Object.keys(extra).length) { problems.push(`suggestion ${suggestion}: withdraw takes only "suggestion"`); continue; }
+        const item = findOpen('withdraw', suggestion);
+        if (item) plan.withdraw.push({ suggestion, title: recipeOf(item)?.title ?? item.recipe_id });
+    }
+    for (const { id } of plan.accept.map(({ before }) => before)) {
+        if (seen.has(id)) problems.push(`${id}: accept a suggestion in a batch of its own, not with other changes to the same recipe`);
+    }
+
     for (const id of photos.keys()) if (!seen.has(id)) problems.push(`${id}: has a photo but no recipe in this batch`);
 
     // Renaming a category also changes its recipes, which would make every other edit look out of date.
@@ -214,7 +280,7 @@ export function planBatch(batch, book, photos = new Map()) {
         else if (!same(order, final)) plan.order = order;
     }
     plan.count = plan.categories.length + plan.add.length + plan.edit.length + plan.archive.length + plan.restore.length
-        + plan.rename.length + (plan.order ? 1 : 0);
+        + plan.rename.length + (plan.order ? 1 : 0) + plan.suggest.length + plan.accept.length + plan.decline.length + plan.withdraw.length;
     // Identifies this exact plan. An approval for one plan cannot be used for another.
     plan.code = createHash('sha256').update(JSON.stringify(plan)).digest('hex').slice(0, 8);
     return plan;
@@ -230,13 +296,18 @@ export function describePlan(plan) {
         const ingredients = recipe.ingredientGroups.reduce((total, group) => total + group.ingredients.length, 0);
         return `${recipe.title} | ${recipe.category} | ${ingredients} ingredients, ${recipe.instructions.length} steps${recipe.photo ? ', photo' : ''}`;
     }));
-    section('CHANGED RECIPES', plan.edit.map(({ title, before, after, changed }) => [title, ...changed.flatMap((field) => {
+    const changes = ({ before, after, changed }) => changed.flatMap((field) => {
         if (field === 'photo') return [`    photo: ${after.photo ? (before.photo ? 'replaced' : 'added') : 'removed from the recipe'}`];
         const [old, now] = [asLines(field, before[field]), asLines(field, after[field])];
         const [gone, added] = [old.filter((line) => !now.includes(line)), now.filter((line) => !old.includes(line))];
         const moved = !gone.length && !added.length ? ['      (same lines, new order or wording of amounts)'] : [];
         return [`    ${field}:`, ...gone.map((line) => `      - ${line}`), ...added.map((line) => `      + ${line}`), ...moved];
-    })].join('\n  ')));
+    });
+    section('CHANGED RECIPES', plan.edit.map((item) => [item.title, ...changes(item)].join('\n  ')));
+    section('SUGGESTIONS TO SEND (nothing changes until the steward accepts)', plan.suggest.map((item) => [item.title, ...changes(item), ...(item.note ? [`    note: ${item.note}`] : [])].join('\n  ')));
+    section('ACCEPT SUGGESTIONS (the recipe changes)', plan.accept.map((item) => [`#${item.suggestion} ${item.title}, from ${item.author}${item.overNewerChanges ? ' (replaces newer changes)' : ''}`, ...changes(item)].join('\n  ')));
+    section('DECLINE SUGGESTIONS', plan.decline.map(({ suggestion, title, author, note }) => `#${suggestion} ${title}, from ${author}${note ? `: ${note}` : ''}`));
+    section('WITHDRAW SUGGESTIONS', plan.withdraw.map(({ suggestion, title }) => `#${suggestion} ${title}`));
     section('ARCHIVED (hidden from the book, can be restored)', plan.archive.map(({ title }) => title));
     section('RESTORED', plan.restore.map(({ title }) => title));
     section('RENAMED CATEGORIES', plan.rename.map(({ from, to }) => `${from} -> ${to}`));
@@ -320,6 +391,14 @@ export async function applyPlan(plan, photos = new Map(), report = () => {}) {
                     if (now.revision === revision) return undefined;
                     return now.archived === (kind === 'archive') ? ['saved'] : ['skipped', 'someone changed it since it was last read'];
                 })),
+        ...plan.suggest.map(({ id, title, revision, after, note }) => () => attempt(`suggest ${title}`,
+            () => callFunction('suggest_change', { id, expected_revision: revision, recipe: toRow(after), note }))),
+        ...plan.accept.map(({ suggestion, title, revision, overNewerChanges }) => () => attempt(`accept #${suggestion} ${title}`,
+            () => callFunction('accept_suggestion', { suggestion_id: suggestion, expected_revision: revision, over_newer_changes: overNewerChanges }))),
+        ...plan.decline.map(({ suggestion, title, note }) => () => attempt(`decline #${suggestion} ${title}`,
+            () => callFunction('decline_suggestion', { suggestion_id: suggestion, note }))),
+        ...plan.withdraw.map(({ suggestion, title }) => () => attempt(`withdraw #${suggestion} ${title}`,
+            () => callFunction('withdraw_suggestion', { suggestion_id: suggestion }))),
         ...plan.rename.map(({ from, to }) => () => attempt(`category ${from} -> ${to}`, () => renameCategory(from, to))),
         ...(plan.order ?? []).map((name, index) => () => attempt(`category order: ${name}`,
             () => writeRows(`categories?name=eq.${encodeURIComponent(name)}`, 'PATCH', { position: index + 1 }))),

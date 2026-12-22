@@ -9,11 +9,18 @@ insert into auth.users (id) values
     ('00000000-0000-0000-0000-00000000000a'),  -- editor
     ('00000000-0000-0000-0000-00000000000b'),  -- agent
     ('00000000-0000-0000-0000-00000000000c'),  -- owner
-    ('00000000-0000-0000-0000-00000000000d');  -- signed in, not an editor
+    ('00000000-0000-0000-0000-00000000000d'),  -- signed in, not an editor
+    ('00000000-0000-0000-0000-00000000000e'),  -- family editor
+    ('00000000-0000-0000-0000-00000000000f');  -- another family editor
 insert into public.editors (user_id, is_owner, is_agent) values
     ('00000000-0000-0000-0000-00000000000a', false, false),
     ('00000000-0000-0000-0000-00000000000b', false, true),
     ('00000000-0000-0000-0000-00000000000c', true, false);
+insert into public.editors (user_id, display_name) values
+    ('00000000-0000-0000-0000-00000000000e', 'Jess'), ('00000000-0000-0000-0000-00000000000f', 'Cody');
+update public.editors set display_name = 'Kaylee' where user_id = '00000000-0000-0000-0000-00000000000c';
+-- The agent works for the owner (as live: the agent acts for Tim).
+update public.editors set acts_for = '00000000-0000-0000-0000-00000000000c' where is_agent;
 
 -- Runs a statement and checks it fails with the expected hint (or SQLSTATE when no hint is set).
 create function pg_temp.expect_error(statement text, expected text) returns void language plpgsql as $$
@@ -39,6 +46,8 @@ create function pg_temp.as_user(who text) returns void language sql as $$
         case who when 'editor' then '00000000-0000-0000-0000-00000000000a'
                  when 'agent' then '00000000-0000-0000-0000-00000000000b'
                  when 'owner' then '00000000-0000-0000-0000-00000000000c'
+                 when 'family' then '00000000-0000-0000-0000-00000000000e'
+                 when 'family2' then '00000000-0000-0000-0000-00000000000f'
                  else '00000000-0000-0000-0000-00000000000d' end, 'role', 'authenticated')::text, true)
 $$;
 grant execute on all functions in schema pg_temp to public;
@@ -98,7 +107,7 @@ rollback;
 
 -- ---------- 1 (import), 10. Import only adds; existing ids, archived included, are skipped ----------
 begin;
-select pg_temp.as_user('editor');
+select pg_temp.as_user('owner');
 set local role authenticated;
 select public.create_recipe(:'pie'::jsonb);
 select public.archive_recipe('test-pie', 1);
@@ -193,7 +202,7 @@ rollback;
 
 -- ---------- 7, 21. Category rename reaches recipes safely; categories in use cannot be deleted ----------
 begin;
-select pg_temp.as_user('editor');
+select pg_temp.as_user('owner');
 set local role authenticated;
 select public.create_recipe(:'pie'::jsonb);
 select public.archive_recipe('test-pie', 1);
@@ -374,10 +383,234 @@ rollback;
 
 -- Invalid recipes give the 422 every caller understands.
 begin;
-select pg_temp.as_user('editor');
+select pg_temp.as_user('owner');
 set local role authenticated;
 select pg_temp.expect_error($$select public.create_recipe('{"id":"Bad Id","title":"x","category":"Desserts","ingredient_groups":[],"instructions":[]}')$$, 'invalid_recipe');
 select pg_temp.expect_error($$select public.create_recipe('{"id":"no-category","title":"x","category":"Nope","ingredient_groups":[],"instructions":[]}')$$, 'invalid_recipe');
 select pg_temp.expect_error($$select public.save_recipe('pancakes', 1, '{"title":"","category":"Breakfast","ingredient_groups":[],"instructions":[]}')$$, 'invalid_recipe');
 select pg_temp.ok(0, 'invalid recipes are refused with invalid_recipe');
+rollback;
+
+-- =================== Family roles, stewards and suggestions ===================
+
+\set jam '{"id":"test-jam","title":"Jess Jam","category":"Desserts","ingredient_groups":[{"name":"","ingredients":[{"amount":"2","unit":"cups","name":"berries"}]}],"instructions":["Cook."]}'
+\set cakes '{"title":"Pancakes","category":"Breakfast","ingredient_groups":[{"name":"","ingredients":[{"amount":"1","unit":"cup","name":"flour"}]}],"instructions":["Mix.","Cook."]}'
+
+-- ---------- 30, 31. A family member adds a recipe: live at once, theirs to edit; others' recipes are not ----------
+begin;
+select pg_temp.as_user('family');
+set local role authenticated;
+select public.create_recipe(:'jam'::jsonb);
+do $$ begin
+    if (select steward_id from public.recipes where id = 'test-jam') <> '00000000-0000-0000-0000-00000000000e'
+       or (select archived_at from public.recipes where id = 'test-jam') is not null then
+        raise exception 'FAIL 30: new family recipe not live or not theirs';
+    end if;
+    perform pg_temp.ok(30, 'a family member''s new recipe is live at once and they are its steward');
+end $$;
+reset role;
+set local role anon;
+do $$ begin
+    if not exists (select 1 from public.recipes where id = 'test-jam') then raise exception 'FAIL 30: visitors cannot see it'; end if;
+end $$;
+reset role;
+select pg_temp.as_user('family');
+set local role authenticated;
+select public.save_recipe('test-jam', 1, :'jam'::jsonb || '{"notes":"Less sugar."}');
+select pg_temp.expect_error($$select public.save_recipe('pancakes', 1, '{"title":"Mine now","category":"Breakfast","ingredient_groups":[],"instructions":[]}')$$, 'not_steward');
+select pg_temp.expect_error($$select public.archive_recipe('pancakes', 1)$$, 'not_steward');
+select pg_temp.expect_error($$select public.import_recipes('[]')$$, 'not_owner');
+reset role;
+select pg_temp.as_user('family2');
+set local role authenticated;
+select pg_temp.expect_error($$select public.save_recipe('test-jam', 2, '{"title":"Cody Jam","category":"Desserts","ingredient_groups":[],"instructions":[]}')$$, 'not_steward');
+reset role;
+select pg_temp.as_user('owner');
+set local role authenticated;
+select public.save_recipe('test-jam', 2, :'jam'::jsonb || '{"notes":"Kaylee was here."}');
+do $$ begin
+    if (select title from public.recipes where id = 'pancakes') <> 'Pancakes' then raise exception 'FAIL 31: pancakes changed'; end if;
+    perform pg_temp.ok(31, 'stewards edit their own recipe; other family members cannot; owners can edit any');
+end $$;
+rollback;
+
+-- ---------- 32, 33. Suggestions: anyone in the family can make one; visitors never see them ----------
+begin;
+select pg_temp.as_user('family');
+set local role authenticated;
+select public.suggest_change('pancakes', 1, :'cakes'::jsonb, 'Grandma adds a second step');
+select pg_temp.expect_error($$select public.suggest_change('pancakes', 1, (select jsonb_build_object('title', title, 'chef', chef, 'category', category, 'yield', yield, 'photo', photo, 'source_url', source_url, 'notes', notes, 'ingredient_groups', ingredient_groups, 'instructions', instructions) from public.recipes where id = 'pancakes'))$$, 'invalid_recipe');
+select pg_temp.expect_error($$select public.suggest_change('pancakes', 1, '{"title":"No category","ingredient_groups":[],"instructions":[]}')$$, 'invalid_recipe');
+select pg_temp.expect_error($$select public.suggest_change('pancakes', 7, '{"title":"Old","category":"Breakfast","ingredient_groups":[],"instructions":[]}')$$, 'revision_conflict');
+do $$
+declare s public.suggestions;
+begin
+    select * into s from public.suggestions where recipe_id = 'pancakes';
+    if s.status <> 'open' or s.author_name <> 'Jess' or s.base_revision <> 1 or s.proposed ->> 'title' <> 'Pancakes' then
+        raise exception 'FAIL 32: suggestion stored wrong: %', to_jsonb(s);
+    end if;
+    if (select revision from public.recipes where id = 'pancakes') <> 1
+       or (select count(*) from public.recipe_versions where recipe_id = 'pancakes') <> 1 then
+        raise exception 'FAIL 33: checking a suggestion changed the recipe or its history';
+    end if;
+    perform pg_temp.ok(33, 'checking a suggestion changes nothing; empty, invalid and stale suggestions are refused');
+end $$;
+select pg_temp.expect_error($$insert into public.suggestions (recipe_id, author_id, author_name, base_revision, proposed) values ('pancakes', auth.uid(), 'x', 1, '{}')$$, '42501');
+select pg_temp.expect_error($$update public.suggestions set status = 'accepted'$$, '42501');
+reset role;
+set local role anon;
+select pg_temp.expect_error($$select * from public.suggestions$$, '42501');
+select pg_temp.expect_error($$select public.suggest_change('pancakes', 1, '{}')$$, '42501');
+reset role;
+select pg_temp.as_user('stranger');
+set local role authenticated;
+do $$ begin
+    if exists (select 1 from public.suggestions) then raise exception 'FAIL 32: a non-editor sees suggestions'; end if;
+end $$;
+select pg_temp.expect_error($$select public.suggest_change('pancakes', 1, '{}')$$, 'not_editor');
+reset role;
+select pg_temp.as_user('family2');
+set local role authenticated;
+do $$ begin
+    if (select count(*) from public.suggestions) <> 1 then raise exception 'FAIL 32: family cannot see suggestions'; end if;
+    perform pg_temp.ok(32, 'family can suggest and see suggestions; visitors and non-editors cannot');
+end $$;
+reset role;
+select pg_temp.expect_error($$delete from public.suggestions$$, 'never_deleted');
+select pg_temp.expect_error($$truncate public.suggestions$$, 'never_deleted');
+select pg_temp.ok(34, 'suggestions cannot be written directly or deleted, even by the database owner');
+rollback;
+
+-- ---------- 35, 36. Accepting: only the steward or an owner; never silently over newer changes ----------
+begin;
+select pg_temp.as_user('family');
+set local role authenticated;
+select public.suggest_change('pancakes', 1, :'cakes'::jsonb, 'two steps');
+select pg_temp.expect_error($$select public.accept_suggestion((select max(id) from public.suggestions), 1)$$, 'not_steward');
+reset role;
+select pg_temp.as_user('owner');
+set local role authenticated;
+select pg_temp.expect_error($$select public.accept_suggestion((select max(id) from public.suggestions), 5)$$, 'revision_conflict');
+select public.accept_suggestion((select max(id) from public.suggestions), 1);
+do $$
+declare s public.suggestions; v public.recipe_versions;
+begin
+    select * into s from public.suggestions order by id desc limit 1;
+    select * into v from public.recipe_versions where recipe_id = 'pancakes' and revision = 2;
+    if s.status <> 'accepted' or s.accepted_revision <> 2 or s.decided_by_name <> 'Kaylee'
+       or v.approval_id <> s.id or v.content -> 'instructions' <> '["Mix.","Cook."]' or v.note <> 'Accepted a suggestion from Jess' then
+        raise exception 'FAIL 35: accept wrong: % %', to_jsonb(s), to_jsonb(v);
+    end if;
+    perform pg_temp.ok(35, 'an owner accepts: the recipe changes and history names the suggestion');
+end $$;
+select pg_temp.expect_error($$select public.accept_suggestion((select max(id) from public.suggestions), 2)$$, 'suggestion_closed');
+-- A suggestion made on revision 2, then the recipe changes to 3: accepting needs a deliberate second look.
+reset role;
+select pg_temp.as_user('family2');
+set local role authenticated;
+select public.suggest_change('pancakes', 2, :'cakes'::jsonb || '{"yield":"8 pancakes"}');
+reset role;
+select pg_temp.as_user('owner');
+set local role authenticated;
+select public.save_recipe('pancakes', 2, :'cakes'::jsonb || '{"notes":"Kaylee: use buttermilk."}');
+select pg_temp.expect_error($$select public.accept_suggestion((select max(id) from public.suggestions), 3)$$, 'suggestion_outdated');
+do $$ begin
+    if (select notes from public.recipes where id = 'pancakes') <> 'Kaylee: use buttermilk.' then raise exception 'FAIL 36: newer change lost'; end if;
+end $$;
+select public.accept_suggestion((select max(id) from public.suggestions), 3, 'Looked again, keep it', true);
+do $$ begin
+    if (select yield from public.recipes where id = 'pancakes') <> '8 pancakes' then raise exception 'FAIL 36: deliberate accept failed'; end if;
+    perform pg_temp.ok(36, 'a suggestion older than the recipe is refused unless accepted on purpose');
+end $$;
+rollback;
+
+-- ---------- 37, 38. Stewards decide on their recipes; only the author can withdraw ----------
+begin;
+select pg_temp.as_user('family');
+set local role authenticated;
+select public.create_recipe(:'jam'::jsonb);
+reset role;
+select pg_temp.as_user('family2');
+set local role authenticated;
+select public.suggest_change('test-jam', 1, :'jam'::jsonb || '{"notes":"Add lemon."}');
+select public.suggest_change('test-jam', 1, :'jam'::jsonb || '{"notes":"Add mint."}');
+select pg_temp.expect_error($$select public.decline_suggestion((select min(id) from public.suggestions))$$, 'not_steward');
+reset role;
+select pg_temp.as_user('family');
+set local role authenticated;
+select pg_temp.expect_error($$select public.withdraw_suggestion((select max(id) from public.suggestions))$$, 'not_author');
+select public.decline_suggestion((select min(id) from public.suggestions), 'We like it plain');
+select public.accept_suggestion((select max(id) from public.suggestions), 1);
+reset role;
+select pg_temp.as_user('family2');
+set local role authenticated;
+select pg_temp.expect_error($$select public.withdraw_suggestion((select max(id) from public.suggestions))$$, 'suggestion_closed');
+select public.suggest_change('test-jam', 2, :'jam'::jsonb || '{"notes":"Add basil."}');
+select public.withdraw_suggestion((select max(id) from public.suggestions));
+do $$ begin
+    if (select array_agg(status order by id) from public.suggestions) <> '{declined,accepted,withdrawn}'
+       or (select notes from public.recipes where id = 'test-jam') <> 'Add mint.' then
+        raise exception 'FAIL 37: %', (select array_agg(status order by id) from public.suggestions);
+    end if;
+    perform pg_temp.ok(37, 'a steward declines and accepts on their recipe; only the author withdraws');
+end $$;
+reset role;
+select pg_temp.as_user('owner');
+set local role authenticated;
+select public.decline_suggestion(id) from (select public.suggest_change('test-jam', 2, :'jam'::jsonb || '{"notes":"Owner test."}') ->> 'id') x(id_text), lateral (select (x.id_text)::bigint as id) y;
+select pg_temp.ok(38, 'owners can decide on any recipe''s suggestions');
+rollback;
+
+-- ---------- 39. The agent has the rights of the person it acts for ----------
+begin;
+select pg_temp.as_user('agent');
+set local role authenticated;
+select public.save_recipe('pancakes', 1, :'cakes'::jsonb);
+select public.import_recipes('[]');
+do $$ begin
+    if (select via from public.recipe_versions where recipe_id = 'pancakes' and revision = 2) <> 'agent' then
+        raise exception 'FAIL 39: agent change not marked as the agent';
+    end if;
+    if (public.my_rights() ->> 'owner')::boolean is not true or public.my_rights() ->> 'name' <> 'Kaylee (agent)' then
+        raise exception 'FAIL 39: agent rights %', public.my_rights();
+    end if;
+end $$;
+reset role;
+update public.editors set acts_for = '00000000-0000-0000-0000-00000000000e' where is_agent;
+select pg_temp.as_user('agent');
+set local role authenticated;
+select pg_temp.expect_error($$select public.save_recipe('pancakes', 2, '{"title":"x","category":"Breakfast","ingredient_groups":[],"instructions":[]}')$$, 'not_steward');
+select pg_temp.expect_error($$select public.import_recipes('[]')$$, 'not_owner');
+reset role;
+select pg_temp.expect_error($$update public.editors set acts_for = '00000000-0000-0000-0000-00000000000c' where user_id = '00000000-0000-0000-0000-00000000000e'$$, '23514');
+select pg_temp.ok(39, 'the agent has exactly the rights of the person it acts for; only agents act for someone');
+rollback;
+
+-- ---------- 40. Categories are for owners; names and rights ----------
+begin;
+select pg_temp.as_user('family');
+set local role authenticated;
+update public.categories set name = 'Sweets' where name = 'Desserts';
+select pg_temp.expect_error($$insert into public.categories (name, position) values ('Drinks', 99)$$, '42501');
+do $$ begin
+    if not exists (select 1 from public.categories where name = 'Desserts') then raise exception 'FAIL 40: family renamed a category'; end if;
+    if (public.my_rights() ->> 'owner')::boolean or public.my_rights() ->> 'name' <> 'Jess' then raise exception 'FAIL 40: rights %', public.my_rights(); end if;
+end $$;
+select public.set_my_name('Jessica');
+select pg_temp.expect_error($$select public.set_my_name(repeat('x', 61))$$, 'invalid_recipe');
+reset role;
+select pg_temp.as_user('stranger');
+set local role authenticated;
+do $$ begin
+    if (public.my_rights() ->> 'editor')::boolean then raise exception 'FAIL 40: stranger is an editor'; end if;
+end $$;
+reset role;
+select pg_temp.as_user('owner');
+set local role authenticated;
+update public.categories set name = 'Sweets' where name = 'Desserts';
+do $$ begin
+    if not exists (select 1 from public.categories where name = 'Sweets') then raise exception 'FAIL 40: owner could not rename'; end if;
+    if (select display_name from public.editors where user_id = auth.uid()) <> 'Kaylee' then raise exception 'FAIL 40'; end if;
+    perform pg_temp.ok(40, 'only owners change categories; people set their own name; my_rights says who you are');
+end $$;
 rollback;

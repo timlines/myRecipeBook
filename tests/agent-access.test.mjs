@@ -312,3 +312,63 @@ test('check-login after the history migration: only the marked agent, never an o
         await assert.rejects(run(['check-login']), /not marked as the agent, or it is an owner/);
     }
 });
+
+test('The agent lists suggestions and accepts or declines them with one yes; an older one needs a deliberate yes', async () => {
+    const chili = version('chili');
+    // Jess suggests two changes (as a family member would in the app).
+    fake.me = { person: 'jess', owner: false, name: 'Jess' };
+    const suggest = (notes) => fake.fetch('https://x.supabase.co/rest/v1/rpc/suggest_change', { method: 'POST', headers: { Authorization: 'Bearer token' },
+        body: JSON.stringify({ id: 'chili', expected_revision: chili, recipe: toRow(recipe('chili', { notes })), note: 'from Jess' }) });
+    await suggest('Add cumin.');
+    await suggest('Add beans.');
+    fake.me = { person: 'kaylee', owner: true, name: 'Kaylee (agent)' };
+    assert.equal(await run(['suggestions']), 0);
+    assert.match(output, /#1 \| chili \(revision 1\) \| from Jess \| changes notes \| "from Jess"/);
+    assert.match(output, /2 open suggestion\(s\)/);
+
+    // Accept #1 and decline #2 in one batch: preview first, nothing before the yes.
+    output = '';
+    assert.equal(await run(['run', batch({ accept: [{ suggestion: 1, revision: chili }], decline: [{ suggestion: 2, note: 'One at a time' }] })], 'no'), 2);
+    assert.match(output, /ACCEPT SUGGESTIONS \(the recipe changes\) \(1\)[\s\S]*\+ Add cumin\./);
+    assert.match(output, /DECLINE SUGGESTIONS \(1\)\n  #2 chili, from Jess: One at a time/);
+    assert.equal(fake.suggestions.filter((s) => s.status === 'open').length, 2);
+    output = '';
+    assert.equal(await run(['run', batch({ accept: [{ suggestion: 1, revision: chili }], decline: [{ suggestion: 2, note: 'One at a time' }] })]), 0);
+    assert.equal(fake.find('chili').notes, 'Add cumin.');
+    assert.deepEqual(fake.suggestions.map((s) => [s.id, s.status]).sort(), [[1, 'accepted'], [2, 'declined']]);
+
+    // A suggestion made before the recipe changed is skipped, unless overNewerChanges says so on purpose.
+    fake.me = { person: 'jess', owner: false, name: 'Jess' };
+    await fake.fetch('https://x.supabase.co/rest/v1/rpc/suggest_change', { method: 'POST', headers: { Authorization: 'Bearer token' },
+        body: JSON.stringify({ id: 'chili', expected_revision: version('chili'), recipe: toRow(recipe('chili', { notes: 'Old idea.' })) }) });
+    fake.me = { person: 'kaylee', owner: true, name: 'Kaylee (agent)' };
+    fake.personEdits('chili', { notes: 'Kaylee’s newest' });
+    output = '';
+    assert.equal(await run(['run', batch({ accept: [{ suggestion: 3, revision: version('chili') }] })]), 0);
+    assert.match(output, /older than the recipe; accepting would replace newer changes/);
+    assert.equal(fake.find('chili').notes, 'Kaylee’s newest');
+    output = '';
+    assert.equal(await run(['run', batch({ accept: [{ suggestion: 3, revision: version('chili'), overNewerChanges: true }] })]), 0);
+    assert.match(output, /replaces newer changes/);
+    assert.equal(fake.find('chili').notes, 'Old idea.');
+    // Already decided: skipped, nothing happens.
+    output = '';
+    assert.equal(await run(['run', batch({ decline: [{ suggestion: 1 }] })]), 0);
+    assert.match(output, /suggestion 1: not open/);
+});
+
+test('The agent can send a suggestion; nothing changes until the steward accepts', async () => {
+    fake.me = { person: 'cody', owner: false, name: 'Cody (agent)' };
+    assert.equal(await run(['run', batch({ suggest: [{ id: 'chili', revision: version('chili'), set: { notes: 'Try it with cornbread.' }, note: 'Cody asked me to' }] })]), 0);
+    assert.match(output, /SUGGESTIONS TO SEND \(nothing changes until the steward accepts\) \(1\)[\s\S]*\+ Try it with cornbread\.[\s\S]*note: Cody asked me to/);
+    assert.equal(fake.find('chili').notes, '');
+    assert.deepEqual(fake.suggestions.map((s) => [s.author_name, s.proposed.notes, s.status]), [['Cody (agent)', 'Try it with cornbread.', 'open']]);
+    // A suggestion that changes nothing is a problem, and nothing is sent.
+    output = '';
+    assert.equal(await run(['run', batch({ suggest: [{ id: 'chili', revision: version('chili'), set: { notes: '' } }] })]), 1);
+    assert.match(output, /the suggestion changes nothing/);
+    // Withdrawing its own suggestion.
+    output = '';
+    assert.equal(await run(['run', batch({ withdraw: [{ suggestion: 1 }] })]), 0);
+    assert.equal(fake.suggestions[0].status, 'withdrawn');
+});
