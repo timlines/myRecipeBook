@@ -1,6 +1,6 @@
 // Settings: kept in this browser, per device. Open to everyone, signed in or not, and works offline.
-import { button, element, link } from './dom.js';
-import { isSignedIn, signOut } from './supabase.js';
+import { button, element, field, link } from './dom.js';
+import { changePassword, isSignedIn, signOut } from './supabase.js';
 import { TIMER_CHOICES, readSettings, saveSettings, supported } from './wake-lock.js';
 
 export function settingsPage(book, refresh) {
@@ -50,7 +50,7 @@ export function settingsPage(book, refresh) {
     if (!book.live) {
         account.append(element('p', 'Signing in is unavailable right now. Please try again later.'));
     } else if (isSignedIn()) {
-        account.append(element('p', 'You’re signed in and can edit the cookbook.'),
+        account.append(element('p', 'You’re signed in and can edit the cookbook.'), passwordForm(),
             button('Sign out', 'secondary', async () => { await signOut(); refresh(); }));
     } else {
         account.append(element('p', 'Family editors sign in to add and change recipes.'), link('Sign in', '#/login', 'primary'));
@@ -58,4 +58,35 @@ export function settingsPage(book, refresh) {
 
     page.append(screen, account);
     return page;
+}
+
+// Change password: replaces the temporary password Tim gave out. Typed twice, at least 8 characters.
+function passwordForm() {
+    const form = element('form', undefined, 'password-form');
+    form.append(element('h3', 'Change password'));
+    const first = field('New password', 'input', { type: 'password', autocomplete: 'new-password', minLength: 8 });
+    const again = field('Type it again', 'input', { type: 'password', autocomplete: 'new-password', minLength: 8 });
+    const message = element('p', undefined, 'hint');
+    message.setAttribute('role', 'status');
+    const save = button('Change password', 'primary');
+    save.type = 'submit';
+    form.append(first.wrapper, again.wrapper, save, message);
+    form.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        const password = first.control.value;
+        if (password.length < 8) { message.textContent = 'Use at least 8 characters.'; return; }
+        if (password !== again.control.value) { message.textContent = 'The two passwords don’t match.'; return; }
+        save.disabled = true;
+        message.textContent = 'Saving…';
+        try {
+            await changePassword(password);
+            form.reset();
+            message.textContent = 'Password changed. Use it next time you sign in.';
+        } catch (error) {
+            message.textContent = `Your password wasn’t changed: ${error.message}`;
+        } finally {
+            save.disabled = false;
+        }
+    });
+    return form;
 }

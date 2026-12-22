@@ -149,6 +149,13 @@ export function fakeSupabase({ recipes = [], categories = ['Breads', 'Desserts']
         if (fake.offline) throw new TypeError('fetch failed');
         fake.log.push(`${method} ${decodeURIComponent(address.split('.co')[1])}`);
 
+        if (pathname === '/auth/v1/user' && method === 'PUT') {
+            if (!signedIn) return reply({ message: 'not signed in' }, 401);
+            const { password } = JSON.parse(body);
+            if ((password ?? '').length < 6) return reply({ code: 'weak_password', message: 'Password should be at least 6 characters.' }, 422);
+            fake.changedPassword = password;
+            return reply({ id: fake.me.person });
+        }
         if (pathname === '/auth/v1/token') {
             return JSON.parse(body).password === password
                 ? reply({ access_token: 'token', refresh_token: 'refresh', expires_in: 3600 })

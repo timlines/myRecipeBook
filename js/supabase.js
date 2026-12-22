@@ -116,6 +116,11 @@ export async function signIn(email, password) {
     }
 }
 
+// Changes the signed-in person's own password (for a family member replacing the temporary one Tim gave them).
+export async function changePassword(password) {
+    await request('/auth/v1/user', { method: 'PUT', body: { password }, token: await accessToken() });
+}
+
 export async function signOut() {
     const token = session?.accessToken;
     clearSession();
