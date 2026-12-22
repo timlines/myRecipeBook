@@ -1,5 +1,6 @@
 {
-  "about": "Family surprises: splash lines under the search on the home page, and secret recipes found only by searching their exact word. Not recipes: never counted, listed, imported or backed up. Add one by adding an entry. Kaylee approves anything from family conversations before it goes live.",
+  "about": "Family surprises: a splash line under the search on the home page, on about 1 in 5 page loads (splashChance; gone again on refresh), and secret recipes found only by searching their exact word. Not recipes: never counted, listed, imported or backed up. Add one by adding an entry. Kaylee approves anything from family conversations before it goes live.",
+  "splashChance": 0.2,
   "splash": [
     {
       "text": "Throw Up Stew"

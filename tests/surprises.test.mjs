@@ -50,3 +50,7 @@ test('The surprises file is well formed: secret recipes read like recipes, ids a
         }
     }
 });
+
+test('The splash shows on only some page loads (splashChance in the file, under half)', () => {
+    assert.ok(surprises.splashChance > 0 && surprises.splashChance < 0.5, String(surprises.splashChance));
+});

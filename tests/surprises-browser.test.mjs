@@ -50,7 +50,9 @@ try {
 </script>`;
 
 test('The splash line shows under the search; a secret recipe appears only for its exact word', { skip: !chrome && 'Chrome is not installed' }, async () => {
-    const r = await runPage(PAGE, { width: 390 });
+    // Always show a line here (the real file shows one on about 1 in 5 page loads).
+    const always = JSON.stringify({ ...surprises, splashChance: 1 });
+    const r = await runPage(PAGE, { width: 390, files: { '/data/surprises.json': always } });
     assert.equal(r.error, undefined, r.error);
     assert.ok(surprises.splash.some((line) => line.text === r.splash), r.splash);
     assert.equal(r.underSearch, true);

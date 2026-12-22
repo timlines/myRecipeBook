@@ -1308,7 +1308,6 @@ body.has-cover .top-bar .site-header {
 /* ---------- Family surprises (data/surprises.json) ---------- */
 /* A line pencilled under the search: quiet, but dark enough to read. */
 .splash {
-    min-height: 1.5em; /* room kept, so nothing jumps when it arrives */
     margin: 0.5rem 0.25rem 0;
     color: #5b4f45;
     font-family: var(--hand);
@@ -1327,4 +1326,9 @@ body.has-cover .top-bar .site-header {
 
 .secret-card .photo-placeholder {
     font-size: 4rem;
+}
+
+/* Most visits have no line: then the page looks exactly as it always does. */
+.splash:empty {
+    display: none;
 }

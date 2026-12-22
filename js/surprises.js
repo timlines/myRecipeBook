@@ -9,7 +9,11 @@ let splash = null; // chosen once per page load, so it stays put while browsing
 export function loadSurprises() {
     loading ??= fetch('data/surprises.json').then((response) => (response.ok ? response.json() : {}))
         .catch(() => ({}))
-        .then((data) => ({ splash: Array.isArray(data.splash) ? data.splash : [], secrets: Array.isArray(data.secrets) ? data.secrets : [] }));
+        .then((data) => ({
+            splash: Array.isArray(data.splash) ? data.splash : [],
+            splashChance: Number.isFinite(data.splashChance) ? Math.min(1, Math.max(0, data.splashChance)) : 0.2,
+            secrets: Array.isArray(data.secrets) ? data.secrets : [],
+        }));
     return loading;
 }
 
@@ -26,8 +30,12 @@ export function chooseSplash(lines, random = Math.random) {
     return picked.text;
 }
 
-export async function splashLine() {
-    if (splash === null) splash = chooseSplash((await loadSurprises()).splash);
+// Most page loads show no line at all: it turns up now and then, like a happy accident, and is gone on refresh.
+export async function splashLine(random = Math.random) {
+    if (splash === null) {
+        const { splash: lines, splashChance } = await loadSurprises();
+        splash = random() < splashChance ? chooseSplash(lines) : '';
+    }
     return splash;
 }
 
