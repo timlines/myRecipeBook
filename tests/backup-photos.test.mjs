@@ -180,3 +180,28 @@ test('A save during the backup: it reads again and saves a matching set; if edit
     };
     await assert.rejects(backupPhotos(mkdtempSync(join(tmpdir(), 'backup-')), { mode: 'with-history', signIn }), /kept changing during the backup/);
 });
+
+test('Family editing: suggestions with their decisions and the people list are saved and verified (Codex family MEDIUM-03)', async () => {
+    const fake = fakeSupabase({ recipes: [row('pie', '')], versions: [{ photo: '' }] });
+    fake.suggestions.push({ id: 1, recipe_id: 'pie', author_name: 'Jess', status: 'declined', decision_note: 'plain is better', proposed: { photo: 'upload-suggested.jpg' } });
+    fake.photos.set('upload-suggested.jpg', 'S');
+    globalThis.fetch = fake.fetch;
+    const manifest = await backupPhotos(folder, { mode: 'with-history', signIn });
+    assert.deepEqual(manifest.data.map(({ name, rows }) => [name, rows]),
+        [['recipes.json', 1], ['versions.json', 2], ['suggestions.json', 1], ['people.json', 2]]);
+    assert.equal(json('suggestions.json')[0].decision_note, 'plain is better');
+    assert.deepEqual(json('people.json').map(({ display_name: name, acts_for: actsFor }) => [name, actsFor]), [['Kaylee', null], ['', 'kaylee']]);
+    assert.deepEqual(manifest.files.map(({ name }) => name), ['upload-suggested.jpg']); // a photo only a suggestion uses
+    assert.deepEqual(verifyBackup(folder), []);
+    // A changed or missing family file is caught.
+    writeFileSync(join(folder, 'people.json'), '[]\n');
+    assert.match(verifyBackup(folder).join(' '), /people\.json: file changed/);
+});
+
+test('A cookbook without family editing yet is backed up as before', async () => {
+    const fake = fakeSupabase({ recipes: [row('pie', '')], versions: [{ photo: '' }], family: false });
+    globalThis.fetch = fake.fetch;
+    const manifest = await backupPhotos(folder, { mode: 'with-history', signIn });
+    assert.deepEqual(manifest.data.map(({ name }) => name), ['recipes.json', 'versions.json']);
+    assert.deepEqual(verifyBackup(folder), []);
+});

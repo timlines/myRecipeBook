@@ -1,5 +1,6 @@
-// The recovery backup: every recipe (archived ones included), every version in the history, and every
-// uploaded photo the cookbook uses or ever used, with a manifest that can be checked later.
+// The recovery backup: every recipe (archived ones included), every version in the history, every suggestion
+// and its decision, the people who can edit (names, roles, who the agent acts for: private, never put in git),
+// and every uploaded photo the cookbook or a suggestion uses or ever used, with a manifest that can be checked later.
 //   node scripts/backup-photos.mjs --before-history   before the history migration (no login; nothing to read yet)
 //   node scripts/backup-photos.mjs --with-history     after it (agent login from .env.agent, required)
 //   node scripts/backup-photos.mjs --verify <folder>  check a backup against its manifest
@@ -14,7 +15,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { photoUrl, readRows, signOut } from '../js/supabase.js';
+import { callFunction, photoUrl, readRows, signOut } from '../js/supabase.js';
 import { signInAgent } from './recipe-actions.mjs';
 
 export const MODES = ['before-history', 'with-history'];
@@ -101,6 +102,20 @@ export async function readConsistent({ attempts = 3 } = {}) {
     throw new Error(`The cookbook kept changing during the backup (${attempts} tries), so nothing reliable could be saved. Pause editing and try again.`);
 }
 
+// Suggestions and the people list, or null if the cookbook does not have family editing yet.
+async function readFamily() {
+    let suggestions;
+    try {
+        suggestions = await readAll('suggestions?select=*');
+    } catch (error) {
+        if (/suggestions|PGRST205|42P01/.test(`${error.code ?? ''} ${error.message}`)) return null; // not there yet
+        throw error;
+    }
+    const people = await callFunction('backup_people', {});
+    if (!Array.isArray(people) || !people.length) throw new Error('The list of people came back empty, so the backup would be incomplete.');
+    return { suggestions, people };
+}
+
 // Takes the backup into folder: recipes.json, versions.json (with history), every uploaded photo and manifest.json.
 export async function backupPhotos(folder, { mode, signIn } = {}) {
     if (!MODES.includes(mode)) throw new Error(`Choose the backup mode: ${MODES.map((name) => `--${name}`).join(' or ')}.`);
@@ -118,7 +133,10 @@ export async function backupPhotos(folder, { mode, signIn } = {}) {
             const problems = checkHistory(recipes, versions);
             if (problems.length) throw new Error(`The history does not add up: ${problems.slice(0, 5).join('; ')}`);
         }
-        const used = [...recipes.map((row) => row.photo), ...versions.map((row) => row.content?.photo)];
+        // Family editing (stewards and suggestions): saved when the cookbook has it.
+        const family = withHistory ? await readFamily() : null;
+        const used = [...recipes.map((row) => row.photo), ...versions.map((row) => row.content?.photo),
+            ...(family?.suggestions ?? []).map((row) => row.proposed?.photo)];
         const names = [...new Set(used.filter((name) => name?.startsWith('upload-')))].sort();
 
         mkdirSync(folder, { recursive: true });
@@ -130,6 +148,10 @@ export async function backupPhotos(folder, { mode, signIn } = {}) {
         };
         writeData('recipes.json', recipes);
         if (withHistory) writeData('versions.json', versions);
+        if (family) {
+            writeData('suggestions.json', family.suggestions);
+            writeData('people.json', family.people);
+        }
 
         const files = [];
         const missing = [];
@@ -161,6 +183,11 @@ export function verifyBackup(folder) {
     if (manifest.missing?.length) problems.push(`${manifest.missing.length} photo(s) were missing when it was taken`);
     if (manifest.files.length !== manifest.photos) problems.push(`${manifest.photos} photos expected, ${manifest.files.length} copied`);
     const expectedData = manifest.mode === 'with-history' ? ['recipes.json', 'versions.json'] : ['recipes.json'];
+    // Family data is checked when the backup has it (backups from before family editing do not).
+    for (const name of ['suggestions.json', 'people.json']) if (manifest.data?.some((item) => item.name === name)) expectedData.push(name);
+    if (manifest.data?.some((item) => item.name === 'suggestions.json') !== manifest.data?.some((item) => item.name === 'people.json')) {
+        problems.push('suggestions.json and people.json belong together, but only one is listed');
+    }
     const read = {};
     for (const name of expectedData) {
         const entry = manifest.data?.find((item) => item.name === name);

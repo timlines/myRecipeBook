@@ -81,12 +81,14 @@ $PSQL -c "insert into auth.users (id) values ('$TIM'), ('$JESS');
 rev=$($PSQL -c "select revision from public.recipes where id = 'pancakes'")
 $PSQL -c "begin; $(as $JESS) select public.suggest_change('pancakes', $rev, '{\"title\":\"Pancakes\",\"category\":\"Breakfast\",\"notes\":\"Buttermilk\",\"ingredient_groups\":[],\"instructions\":[]}'); commit;" >/dev/null
 $PSQL -f "$DOWN/$FAM.down.sql"
-# Phase A again: any editor saves any recipe, and nobody reads suggestions; the suggestion is kept.
-r=$($PSQL -c "begin; $(as $JESS) select public.save_recipe('pancakes', $rev, '{\"title\":\"Pancakes\",\"category\":\"Breakfast\",\"ingredient_groups\":[],\"instructions\":[\"Mix.\"]}') ->> 'revision'; commit;" | grep -v "{")
+# Phase A again, for owners and agents only: Tim saves; Jess (a family account) cannot; nobody reads suggestions;
+# the suggestion, her name and nothing else is lost.
+r=$($PSQL -c "begin; $(as $TIM) select public.save_recipe('pancakes', $rev, '{\"title\":\"Pancakes\",\"category\":\"Breakfast\",\"ingredient_groups\":[],\"instructions\":[\"Mix.\"]}') ->> 'revision'; commit;" | grep -v "{")
+jess=$($PSQL -c "begin; $(as $JESS) select public.save_recipe('pancakes', $((rev + 1)), '{\"title\":\"x\",\"category\":\"Breakfast\",\"ingredient_groups\":[],\"instructions\":[]}'); commit;" 2>&1 || true)
 hidden=$($PSQL -c "begin; $(as $JESS) select count(*) from public.suggestions; commit;" 2>&1 || true)
 kept=$($PSQL -c "select count(*) || ':' || (select display_name from public.editors where user_id = '$JESS') from public.suggestions")
-[ "$r" = "$((rev + 1))" ] && [[ "$hidden" == *"permission denied"* ]] && [ "$kept" = "1:Jess" ] || fail "R6 after undo: $r | $hidden | $kept"
-echo "ok R6 undoing family roles restores Phase A saving, hides suggestions, and keeps every suggestion and name"
+[ "$r" = "$((rev + 1))" ] && [[ "$jess" == *"Only editors"* ]] && [[ "$hidden" == *"permission denied"* ]] && [ "$kept" = "1:Jess" ] || fail "R6 after undo: $r | $jess | $hidden | $kept"
+echo "ok R6 undoing family roles: owners save as in Phase A, family accounts cannot, suggestions hidden, everything kept"
 $PSQL -f "$MIG/$FAM.sql"
 seen=$($PSQL -c "begin; $(as $JESS) select count(*) from public.suggestions; commit;" | grep -v "{")
 mine=$($PSQL -c "begin; $(as $JESS) select public.save_recipe('pancakes', $((rev + 1)), '{\"title\":\"x\",\"category\":\"Breakfast\",\"ingredient_groups\":[],\"instructions\":[]}'); commit;" 2>&1 || true)

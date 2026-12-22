@@ -1,15 +1,20 @@
--- Undoes 20261223090000_family_roles_and_suggestions: back to Phase A, where every editor could change every recipe.
+-- Undoes 20261223090000_family_roles_and_suggestions: back to Phase A's functions and rules, with one difference:
+-- in Phase A every editor could change every recipe, which was safe only because the editors were the two owners
+-- and the agent. Family accounts may exist by now, so after this undo only owners and agents can change anything;
+-- family members keep their accounts and their recipes' stewardship, and can edit again once the migration is
+-- applied again.
 -- Roll the website back first (it calls the suggestion functions), then run this. Run only with Tim's approval.
--- Nothing is deleted: suggestions, stewards, names and acts_for stay stored, unused, so applying the migration
--- again picks them up. Suggestions are hidden from everyone again. If any step fails, nothing is applied.
+-- Nothing is deleted: suggestions, stewards, names, "added by" and acts_for stay stored, unused, so applying the
+-- migration again picks them up. Suggestions are hidden from everyone again, and visitors still never see steward
+-- ids. If any step fails, nothing is applied.
 begin;
 
--- Categories: back to the Phase A rules (any editor adds and renames; owners delete).
+-- Categories: Phase A's rules for owners and agents (they add and rename; owners delete). Not family accounts.
 alter policy "Editors add categories" on public.categories
-    with check (exists (select 1 from public.editors where user_id = (select auth.uid())));
+    with check (exists (select 1 from public.editors where user_id = (select auth.uid()) and (is_owner or is_agent)));
 alter policy "Editors change categories" on public.categories
-    using (exists (select 1 from public.editors where user_id = (select auth.uid())))
-    with check (exists (select 1 from public.editors where user_id = (select auth.uid())));
+    using (exists (select 1 from public.editors where user_id = (select auth.uid()) and (is_owner or is_agent)))
+    with check (exists (select 1 from public.editors where user_id = (select auth.uid()) and (is_owner or is_agent)));
 alter policy "Editors delete categories" on public.categories
     using (exists (select 1 from public.editors where user_id = (select auth.uid()) and is_owner));
 
@@ -20,6 +25,7 @@ drop function public.withdraw_suggestion(bigint);
 drop function public.my_rights();
 drop function public.set_my_name(text);
 drop function public.i_am_owner();
+drop function public.backup_people();
 
 -- The Phase A functions and history trigger, exactly as they were.
 create or replace function private.require_editor() returns uuid
@@ -27,7 +33,8 @@ language plpgsql stable security definer set search_path = '' as $$
 declare
     caller uuid := auth.uid();
 begin
-    if caller is null or not exists (select 1 from public.editors where user_id = caller) then
+    -- Owners and agents only (see the top of this file): family accounts cannot write after an undo.
+    if caller is null or not exists (select 1 from public.editors where user_id = caller and (is_owner or is_agent)) then
         raise exception 'Only editors can change the cookbook.' using errcode = 'PT403', hint = 'not_editor';
     end if;
     return caller;
@@ -144,6 +151,7 @@ begin
         if private.recipe_content(new) = private.recipe_content(old) then
             new.updated_at := old.updated_at;
             new.archived_at := old.archived_at;
+            perform set_config('cookbook.note', '', true); -- kept from the family migration: a note never carries over
             return new;
         end if;
         -- A category rename reaches recipes through the foreign key. It may change the category, nothing else.

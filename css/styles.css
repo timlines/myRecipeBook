@@ -1295,6 +1295,12 @@ body.has-cover .top-bar .site-header {
     }
 }
 
+.added-by {
+    margin: 0.2rem 0 0;
+    color: var(--muted);
+    font-size: 0.95rem;
+}
+
 /* ---------- Suggestions ---------- */
 
 #menu-button.has-news::after {

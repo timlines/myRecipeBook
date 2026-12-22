@@ -1,5 +1,11 @@
 # Review request: family editing (branch `family-editing`)
 
+**Round 2.** Your round 1 findings are each fixed with a regression test: see "Codex review 1 (Dec 22): fixed" in
+`docs/rollout-family.md`. Please check the fixes, and especially that the undo's new owners-and-agents-only rule
+and the visitors' column grant on `recipes` break nothing that works today. The hosted rehearsal
+(`docs/rehearsal-family-2026-12-22.md`) was of round 1; the changed migration will be rehearsed again before rollout.
+
+
 You are reviewing a change to a family cookbook (static site on Vercel, Supabase Postgres with RLS). Phase A, which you accepted, made every change go through security-definer functions with revision checks, permanent history, and no deletes. This change adds family editors for Christmas.
 
 **Requirements (from Tim):**
@@ -21,6 +27,6 @@ You are reviewing a change to a family cookbook (static site on Vercel, Supabase
 6. **Rollout order** (database before website) and the rollback (website first, then the down file, which keeps all data).
 7. **The website** (`js/book.js`, `js/suggestions.js`, `js/editor.js` suggest mode, `js/nav.js`) and the agent tool (`scripts/recipe-actions.mjs`: suggest, accept, decline, withdraw in batches).
 
-**Tests:** `tests/db/run.sh <seed.sql>` (54 pass), `node --test tests/*.test.mjs` (72 pass). New: `tests/db/database.test.sql` checks 30–40, `tests/db/rollout.test.sh` R6–R7, `tests/family-browser.test.mjs`, agent tests at the end of `tests/agent-access.test.mjs`.
+**Tests:** `tests/db/run.sh <seed.sql>` (59 pass), `node --test tests/*.test.mjs` (81 pass). New: `tests/db/database.test.sql` checks 30–40, `tests/db/rollout.test.sh` R6–R7, `tests/family-browser.test.mjs`, agent tests at the end of `tests/agent-access.test.mjs`.
 
 Answer with: findings ranked by severity (file and line, what goes wrong, a concrete scenario), then ACCEPT or a list of what must change before it ships.

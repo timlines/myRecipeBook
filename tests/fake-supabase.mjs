@@ -9,7 +9,7 @@
 // pageLimit: the most rows the server returns per request, whatever the request asks for.
 // me: who the signed-in person is for my_rights and stewards (an owner by default; family: { owner: false, ... }).
 export function fakeSupabase({ recipes = [], categories = ['Breads', 'Desserts'], password = 'right', agent = true, owner = false,
-    history = true, versions = [], pageLimit = Infinity, me = { person: 'kaylee', owner: true, name: 'Kaylee' } } = {}) {
+    history = true, versions = [], pageLimit = Infinity, me = { person: 'kaylee', owner: true, name: 'Kaylee' }, family = true } = {}) {
     let clock = Date.UTC(2026, 11, 20);
     const stamp = () => new Date(clock += 1000).toISOString().replace('Z', '456+00:00');
     const rearrange = (value) => {
@@ -62,6 +62,10 @@ export function fakeSupabase({ recipes = [], categories = ['Breads', 'Desserts']
     const decide = (s, status, note) => Object.assign(s, { status, decided_by: fake.me.person, decided_by_name: fake.me.name,
         decided_at: stamp(), decision_note: note ?? '' });
     const functions = {
+        backup_people: () => (fake.me.owner
+            ? reply([{ user_id: 'kaylee', is_owner: true, is_agent: false, display_name: 'Kaylee', acts_for: null },
+                { user_id: 'agent', is_owner: false, is_agent: true, display_name: '', acts_for: 'kaylee' }])
+            : refuse(403, 'not_owner')),
         my_rights: () => reply({ editor: true, person: fake.me.person, owner: fake.me.owner, agent: false, name: fake.me.name }),
         suggest_change({ id, expected_revision: expected, recipe, note }) {
             const row = fake.find(id);
@@ -100,7 +104,7 @@ export function fakeSupabase({ recipes = [], categories = ['Breads', 'Desserts']
         create_recipe({ recipe }) {
             const existing = fake.find(recipe.id);
             if (existing) return refuse(409, 'id_taken', { archived: Boolean(existing.archived_at) });
-            const row = { id: recipe.id, archived_at: null, steward_id: fake.me.person, ...store(pick(recipe)) };
+            const row = { id: recipe.id, archived_at: null, steward_id: fake.me.person, added_by: fake.me.name, ...store(pick(recipe)) };
             fake.recipes.push(row);
             return reply(row);
         },
@@ -180,6 +184,7 @@ export function fakeSupabase({ recipes = [], categories = ['Breads', 'Desserts']
         }
         const table = pathname.split('/').pop();
         // Suggestions are for signed-in editors only: the real grants refuse visitors outright.
+        if (table === 'suggestions' && !family) return reply({ code: 'PGRST205', message: 'Could not find the table public.suggestions' }, 404);
         if (table === 'suggestions' && !signedIn) return reply({ code: '42501', message: 'permission denied for table suggestions' }, 401);
         if (table === 'recipe_versions') {
             if (!history) return reply({ code: 'PGRST205', message: 'Could not find the table' }, 404);

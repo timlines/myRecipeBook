@@ -213,6 +213,8 @@ function renderRecipe(recipe, book) {
     const header = element('header', undefined, 'recipe-header');
     header.append(element('h1', recipe.title));
     if (recipe.chef) header.append(element('p', `By ${recipe.chef}`, 'chef'));
+    // Who put it in the book, from their account (apart from "By", which credits the recipe's cook).
+    if (recipe.addedBy && recipe.addedBy !== recipe.chef) header.append(element('p', `Added by ${recipe.addedBy}`, 'added-by'));
     const yieldLine = element('p', undefined, 'yield');
     if (recipe.yield) header.append(yieldLine);
 

@@ -614,3 +614,100 @@ do $$ begin
     perform pg_temp.ok(40, 'only owners change categories; people set their own name; my_rights says who you are');
 end $$;
 rollback;
+
+-- =================== Codex review fixes ===================
+
+-- ---------- 41. An outdated suggestion needs an explicit yes: null is not a yes (Codex HIGH-01) ----------
+begin;
+select pg_temp.as_user('family');
+set local role authenticated;
+select public.suggest_change('pancakes', 1, :'cakes'::jsonb, 'two steps');
+reset role;
+select pg_temp.as_user('owner');
+set local role authenticated;
+select public.save_recipe('pancakes', 1, :'cakes'::jsonb || '{"notes":"Kaylee: newer"}');
+select pg_temp.expect_error($$select public.accept_suggestion((select max(id) from public.suggestions), 2, null, null)$$, 'suggestion_outdated');
+do $$ begin
+    if (select notes from public.recipes where id = 'pancakes') <> 'Kaylee: newer' then raise exception 'FAIL 41: newer change replaced'; end if;
+    perform pg_temp.ok(41, 'accepting an outdated suggestion with over_newer_changes = null is refused');
+end $$;
+rollback;
+
+-- ---------- 42. Accepting a suggestion that matches the recipe records nothing, and labels nothing else (HIGH-02) ----------
+begin;
+select pg_temp.as_user('family');
+set local role authenticated;
+select public.suggest_change('pancakes', 1, :'cakes'::jsonb || '{"notes":"Buttermilk","photo":"pancakes.jpg"}');
+reset role;
+select pg_temp.as_user('owner');
+set local role authenticated;
+select public.save_recipe('pancakes', 1, :'cakes'::jsonb || '{"notes":"Buttermilk","photo":"pancakes.jpg"}');  -- the same change, made directly
+select public.accept_suggestion((select max(id) from public.suggestions), 2, 'same as mine', true);
+select public.create_recipe('{"id":"test-later","title":"Later","category":"Desserts","ingredient_groups":[],"instructions":[]}');
+do $$
+declare v public.recipe_versions;
+begin
+    select * into v from public.recipe_versions where recipe_id = 'test-later';
+    if v.approval_id is not null or v.note is not null then
+        raise exception 'FAIL 42: an unrelated recipe inherited the suggestion: approval %, note %', v.approval_id, v.note;
+    end if;
+    if exists (select 1 from public.recipe_versions where recipe_id = 'pancakes' and revision > 2) then raise exception 'FAIL 42: extra version'; end if;
+    if (select status || accepted_revision from public.suggestions order by id desc limit 1) <> 'accepted2' then raise exception 'FAIL 42: not accepted at the current revision'; end if;
+end $$;
+-- The same for a plain save that changes nothing, then another write.
+select public.save_recipe('pancakes', 2, :'cakes'::jsonb || '{"notes":"Buttermilk","photo":"pancakes.jpg"}', 'a note for nothing');
+select public.create_recipe('{"id":"test-later-2","title":"Later 2","category":"Desserts","ingredient_groups":[],"instructions":[]}');
+do $$ begin
+    if (select note from public.recipe_versions where recipe_id = 'test-later-2') is not null then raise exception 'FAIL 42: a note carried over'; end if;
+    perform pg_temp.ok(42, 'a change that records nothing leaves no note or suggestion for the next write');
+end $$;
+rollback;
+
+-- ---------- 43. Suggestions cannot change the photo (HIGH-03) ----------
+begin;
+select pg_temp.as_user('family');
+set local role authenticated;
+select pg_temp.expect_error($$select public.suggest_change('pancakes', 1, '{"title":"Pancakes","category":"Breakfast","photo":"upload-x.jpg","ingredient_groups":[],"instructions":[]}')$$, 'suggestion_photo');
+select pg_temp.ok(43, 'a suggestion that changes the photo is refused');
+rollback;
+
+-- ---------- 44. "Added by" is the account's name; visitors never see steward ids (MEDIUM-01, MEDIUM-04) ----------
+begin;
+select pg_temp.as_user('family');
+set local role authenticated;
+select public.create_recipe(:'jam'::jsonb || '{"chef":"Grandma"}');
+reset role;
+select pg_temp.as_user('agent');
+set local role authenticated;
+select public.create_recipe('{"id":"test-agent","title":"Agent Pie","category":"Desserts","ingredient_groups":[],"instructions":[]}');
+reset role;
+set local role anon;
+do $$ begin
+    if (select chef || ' / ' || added_by from public.recipes where id = 'test-jam') <> 'Grandma / Jess' then raise exception 'FAIL 44: credit'; end if;
+    if (select added_by from public.recipes where id = 'test-agent') <> 'Kaylee' then raise exception 'FAIL 44: agent adds as its person'; end if;
+end $$;
+select pg_temp.expect_error($$select steward_id from public.recipes limit 1$$, '42501');
+select pg_temp.expect_error($$select * from public.recipes limit 1$$, '42501');
+reset role;
+select pg_temp.as_user('family');
+set local role authenticated;
+do $$ begin
+    if (select steward_id from public.recipes where id = 'test-jam') <> '00000000-0000-0000-0000-00000000000e' then raise exception 'FAIL 44: signed in cannot see steward'; end if;
+    perform pg_temp.ok(44, '"added by" is the account''s name (the agent adds as its person); visitors cannot read steward ids');
+end $$;
+rollback;
+
+-- ---------- 45. The backup's list of people is for owners (and their agent) only (MEDIUM-03) ----------
+begin;
+select pg_temp.as_user('family');
+set local role authenticated;
+select pg_temp.expect_error($$select public.backup_people()$$, 'not_owner');
+reset role;
+select pg_temp.as_user('agent');
+set local role authenticated;
+do $$ begin
+    if jsonb_array_length(public.backup_people()) <> 5
+       or not public.backup_people() @> '[{"display_name":"Jess"}]' then raise exception 'FAIL 45: %', public.backup_people(); end if;
+    perform pg_temp.ok(45, 'owners and their agent can read the people list for the backup; family cannot');
+end $$;
+rollback;

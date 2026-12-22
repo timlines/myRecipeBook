@@ -6,7 +6,8 @@ import { callFunction, isSignedIn, photoUrl, readRows, uploadPhoto, userId, writ
 
 const BUNDLED_PATH = 'data/recipes.json';
 const UPLOADED = 'upload-'; // photos added in the app; all others ship with the site in images/
-const COLUMNS = 'id,title,chef,category,yield,photo,source_url,notes,ingredient_groups,instructions,revision,archived_at,steward_id';
+// Visitors cannot read steward_id (an account id), so it is asked for only when signed in.
+const COLUMNS = 'id,title,chef,category,yield,photo,source_url,notes,ingredient_groups,instructions,revision,archived_at,added_by';
 
 let bookPromise; // the book is fetched once, then reused until something changes
 let bookViewer;  // who the cached book was read for: a visitor and each editor see different things
@@ -18,8 +19,9 @@ export function toRecipe({ source_url, ingredient_groups, instructions, ...row }
         id, title, chef, category, yield: amount, photo, sourceUrl: source_url, notes,
         ingredientGroups: ingredient_groups, instructions, needsReview: [],
     };
-    // Who looks after it (the person who added it). Not a recipe field: never sent back when saving.
+    // Who looks after it, and the name of who added it. Not recipe fields: never sent back when saving.
     if (row.steward_id !== undefined) Object.defineProperty(recipe, 'stewardId', { value: row.steward_id });
+    if (row.added_by) Object.defineProperty(recipe, 'addedBy', { value: row.added_by });
     return recipe;
 }
 
@@ -42,7 +44,7 @@ async function fetchBook() {
         const signedIn = isSignedIn();
         const [categories, rows, rights, suggestions] = await Promise.all([
             readRows('categories?select=name&order=position,name'),
-            readRows(`recipes?select=${COLUMNS}&order=title`),
+            readRows(`recipes?select=${COLUMNS}${signedIn ? ',steward_id' : ''}&order=title`),
             signedIn ? callFunction('my_rights', {}) : null,
             signedIn ? readRows('suggestions?select=*&order=created_at.desc') : [],
         ]);
@@ -123,6 +125,7 @@ function explain(error) {
         suggestion_closed: 'This suggestion was already decided.',
         suggestion_missing: 'This suggestion was not found.',
         suggestion_outdated: 'The recipe changed after this suggestion was made.',
+        suggestion_photo: 'A suggestion cannot change the photo yet. Ask the person who looks after this recipe to add it.',
     }[error.hint];
     if (error.uncertain) {
         return Object.assign(new Error('We could not confirm whether that was saved. Check the recipe before trying again.'),
@@ -175,14 +178,10 @@ export async function saveRecipe(recipe, { isNew, baseRevision, newPhoto, note }
 // ---------- Suggestions ----------
 
 // Sends a suggested version of a recipe. baseRevision is the revision the suggestion started from.
-export async function suggestChange(recipe, { baseRevision, newPhoto, note } = {}) {
-    const proposed = { ...recipe };
-    if (newPhoto) {
-        proposed.photo = `${UPLOADED}${crypto.randomUUID()}.jpg`;
-        await uploadPhoto(proposed.photo, newPhoto);
-    }
+// A suggestion keeps the recipe's photo: suggested photos are not possible yet (they would be public at once).
+export async function suggestChange(recipe, { baseRevision, note } = {}) {
     try {
-        return await run('suggest_change', { id: recipe.id, expected_revision: baseRevision ?? null, recipe: toRow(proposed), note });
+        return await run('suggest_change', { id: recipe.id, expected_revision: baseRevision ?? null, recipe: toRow(recipe), note });
     } finally {
         forgetBook();
     }

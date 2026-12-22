@@ -8,9 +8,9 @@ Every production step needs Tim's yes, and nothing here runs before Codex has pa
 | Who | Before | After |
 |---|---|---|
 | Tim, Kaylee (owners) | Change any recipe, categories, import | The same. Kaylee decides conflicts. |
-| Family editor (new) | — | Adds recipes, which go live at once with their name. Edits and archives **their own** recipes (they are its steward). Suggests changes to any other recipe. Accepts or declines suggestions on their own recipes. |
+| Family editor (new) | — | Adds recipes, which go live at once showing "Added by" their account name (apart from the editable "By" credit for the recipe's cook). Edits and archives **their own** recipes (they are its steward). Suggests changes to any other recipe, except its photo (for now). Accepts or declines suggestions on their own recipes. |
 | The agent | Any editor's rights | **The rights of the person it acts for** (`editors.acts_for`, Tim). History still marks its changes as the agent's. |
-| Visitors | Read live recipes | The same. They never see suggestions. |
+| Visitors | Read live recipes | The same, plus "Added by". They never see suggestions or account ids (steward ids). |
 
 Restrictions this adds, and why nobody loses anything today: bulk import and category changes become owner-only, and editing a recipe needs its steward or an owner. Today's three accounts are two owners and the agent, which acts for Tim, so all three keep everything they can do now.
 
@@ -25,7 +25,7 @@ If the website went first, signed-in people would get the saved copy instead of 
 
 | # | Step | Check before moving on | If it goes wrong |
 |---|---|---|---|
-| 0 | **Back up:** `node scripts/backup-photos.mjs --with-history` (as for Phase A). | "Backup verified". Note the recipe count (118 on Dec 22) and the version count. | Stop. Nothing has changed. |
+| 0 | **Back up:** `node scripts/backup-photos.mjs --with-history` (as for Phase A; after the migration it also saves suggestions, decisions and the private people list, which stay in the git-ignored backup folder). | "Backup verified". Note the recipe count (118 on Dec 22) and the version count. | Stop. Nothing has changed. |
 | 1 | **Migration** `20261223090000_family_roles_and_suggestions.sql` (through the Supabase connector, as Phase A). | It runs in one transaction; any error leaves nothing applied. | Nothing to undo if it failed. |
 | 2 | **Private step** (`imports/review/family-rollout.private.sql`, kept out of git because it holds emails): set the agent's `acts_for` to Tim, and the display names "Tim" and "Kaylee". | Read the editors back by email: Tim and Kaylee owners, the agent acting for Tim, nobody else. | Fix and read again. |
 | 3 | **Checks** (read-only, connector): the same recipe and version counts as step 0; every recipe's steward is empty; as anon, `suggestions` is refused; `my_rights()` as each owner says owner; as the agent, it says owner and "Tim (agent)". | All as stated. | Run the rollback file (website still old). |
@@ -44,11 +44,26 @@ Then, as one approved batch through the connector: an `editors` row per person w
 ## Rolling back
 
 1. Website first: Vercel instant rollback to the deployment before step 4 (the old site works on either database).
-2. Then `supabase/rollback/20261223090000_family_roles_and_suggestions.down.sql`. It restores the Phase A functions and category rules exactly, hides suggestions again, and **deletes nothing**: suggestions, stewards, names and `acts_for` stay stored, so applying the migration again picks them up (tested: rollout checks R6, R7).
-3. Family members who were added keep editor rows: after a rollback they can edit any recipe again (Phase A rules), so remove their access first (Tim's yes), or roll back only before inviting anyone.
+2. Then `supabase/rollback/20261223090000_family_roles_and_suggestions.down.sql` (Tim approves the connector's prompt). It restores the Phase A functions, with one built-in difference: **only owners and the agent can change anything afterwards**. Family accounts keep their rows, names and stewardship but cannot write or change categories until the migration is applied again (Codex MEDIUM-05: nothing to remember to do by hand). It hides suggestions again, keeps visitors away from steward ids, and **deletes nothing**: suggestions, stewards, names, "added by" and `acts_for` stay stored, so applying the migration again picks them up (tested: rollout checks R6, R7).
+3. After a rollback, family members can still read the archive and history and upload photos (Phase A rules for signed-in editors). Their access can be removed too if wanted (Tim's yes).
+
+## Codex review 1 (Dec 22): fixed
+
+| Finding | Fix | Test |
+|---|---|---|
+| HIGH-01 `over_newer_changes = null` accepted an outdated suggestion | Needs `is true` | SQL 41 |
+| HIGH-02 accepting an already-matching suggestion left `cookbook.suggestion` set, mislabelling a later write | The history trigger clears note and suggestion when nothing changes; accept clears them on every exit. A matching suggestion is accepted at the current revision with no new version | SQL 42 (also a plain unchanged save's note) |
+| HIGH-03 suggested photos public before approval, not previewable | Suggestions cannot change the photo (database refuses; the form has no photo field). Leaving it out keeps the photo | SQL 43, browser |
+| MEDIUM-01 public credit came only from the editable "By" | `added_by` from the account's name at creation (the agent adds as its person), shown as "Added by" | SQL 44, browser |
+| MEDIUM-02 "Start again" turned a suggestion into an edit | Keeps suggest mode | browser |
+| MEDIUM-03 backups missed family data | Suggestions, decisions, suggestion photos, people list (owner-only `backup_people`) | backup tests, SQL 45 |
+| MEDIUM-04 visitors could read steward ids | Visitors get every column but `steward_id`; the site asks for it only when signed in | SQL 44, browser |
+| MEDIUM-05 rollback re-opened editing to family accounts | The undo itself allows writes by owners and agents only | rollout R6 |
+| Cover test timing under parallel runs | Waits for the page instead of a fixed time | passes with `--test-concurrency=8` |
 
 ## Tested (local test database, Dec 22)
 
+- After Codex review 1: database 59 checks (SQL 1–45, rollout R1–R7), website, agent and backup 81 tests.
 - Database: 54 checks, including 11 new ones (30–40): family recipes go live with their author as steward; stewards edit their own and nobody else's; owners edit any; suggestions are refused for visitors and non-editors, cannot be written directly or deleted by anyone; checking a suggestion changes nothing; accepting records the suggestion in history; an older suggestion is refused unless accepted on purpose; the agent has exactly its person's rights; categories are owner-only; undo and redo keep everything.
 - Website and agent: 72 tests, including a browser run of the whole family flow (suggest, see it, accept, decline, visitors never ask for suggestions) and the agent listing, accepting, declining, suggesting and withdrawing through the usual preview and yes.
 - Hosted rehearsal (Dec 22): passed, including undo and redo. See `docs/rehearsal-family-2026-12-22.md`. In the window, Tim must be ready to approve the connector's prompt for steps 1 and any rollback.

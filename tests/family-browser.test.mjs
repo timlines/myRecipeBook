@@ -13,7 +13,7 @@ ${SETUP}
 try {
     window.prompt = () => 'Not this time';
     useFake(fakeSupabase({ me: { person: 'jess', owner: false, name: 'Jess' },
-        recipes: [row('pancakes', { title: 'Pancakes' }), row('jam', { title: 'Jess Jam', steward_id: 'jess' })] }));
+        recipes: [row('pancakes', { title: 'Pancakes' }), row('jam', { title: 'Jess Jam', steward_id: 'jess', chef: 'Grandma', added_by: 'Jess' })] }));
     const { forgetBook } = await import('/js/book.js');
     const go = async (hash) => { location.hash = hash; await pause(500); };
     const actions = async () => {
@@ -40,6 +40,21 @@ try {
     result.formTitle = form.querySelector('h1').textContent;
     result.formButton = form.querySelector('button.primary').textContent;
     result.noArchive = !buttonIn(form, 'Archive recipe');
+    result.noPhotoField = ![...form.querySelectorAll('label')].some((label) => /photo/i.test(label.textContent));
+    // Someone else changes the recipe meanwhile: "Start again" keeps it a suggestion (Codex MEDIUM-02).
+    fake.personEdits('pancakes', { notes: 'Changed meanwhile' });
+    type(notesOf(form), 'My idea');
+    form.querySelector('button.primary').click();
+    await pause(700);
+    buttonIn(form, 'Start again from the latest version').click();
+    await pause(700);
+    form = document.querySelector('form');
+    result.restarted = [form.querySelector('h1').textContent, form.querySelector('button.primary').textContent];
+    fake.personEdits('pancakes', { notes: '' });
+    forgetBook();
+    await go('#pancakes');
+    await go('#/edit/pancakes');
+    form = document.querySelector('form');
     // Sending it unchanged is refused with a plain explanation.
     form.querySelector('button.primary').click();
     await pause(500);
@@ -100,7 +115,9 @@ try {
     fake.log.length = 0;
     await go('#');
     await go('#pancakes');
-    result.visitorAsked = fake.log.filter((line) => line.includes('suggestions') || line.includes('my_rights'));
+    result.visitorAsked = fake.log.filter((line) => line.includes('suggestions') || line.includes('my_rights') || line.includes('steward_id'));
+    await go('#jam');
+    result.credit = texts('.chef, .added-by');
     result.visitorSection = Boolean(document.getElementById('suggestions'));
     report(result);
 } catch (error) {
@@ -116,6 +133,8 @@ test("Family: suggest on others' recipes, edit your own; owners accept or declin
     assert.equal(r.formTitle, 'Suggest a change: Pancakes');
     assert.equal(r.formButton, 'Send suggestion');
     assert.equal(r.noArchive, true);
+    assert.equal(r.noPhotoField, true);
+    assert.deepEqual(r.restarted, ['Suggest a change: Pancakes', 'Send suggestion']);
     assert.match(r.unchanged, /same as the recipe/);
     assert.equal(r.afterSend, '#pancakes');
     assert.match(r.toast, /Suggestion sent/);
@@ -137,4 +156,5 @@ test("Family: suggest on others' recipes, edit your own; owners accept or declin
     assert.match(r.nothingWaiting, /Nothing waiting/);
     assert.deepEqual(r.visitorAsked, []);
     assert.equal(r.visitorSection, false);
+    assert.deepEqual(r.credit, ['By Grandma', 'Added by Jess']);
 });

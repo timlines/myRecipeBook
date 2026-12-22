@@ -12,6 +12,9 @@
 --   * The agent has the rights of the person it acts for (editors.acts_for). Its own row is never an owner;
 --     history still records its changes as made by the agent.
 --   * Bulk import and category changes are for owners (and an agent acting for an owner).
+--   * A new recipe shows who added it ("Added by Jess", from their account name), apart from the editable
+--     "Recipe from" credit. Visitors never see account ids: steward_id is for signed-in people only.
+--   * Suggestions cannot change the photo yet (a suggested photo would be public before anyone approved it).
 --
 -- If any step fails, nothing is applied.
 begin;
@@ -72,6 +75,14 @@ end $$;
 -- ---------- Stewards ----------
 
 alter table public.recipes add column if not exists steward_id uuid references public.editors (user_id) on delete set null;
+-- Who added the recipe, as their name read then. Shown publicly; not part of the recipe's content or history.
+alter table public.recipes add column if not exists added_by text not null default '';
+
+-- Visitors read every column except steward_id (an account id). A column added later must be granted here too.
+revoke select on public.recipes from anon;
+grant select (id, title, chef, category, yield, photo, source_url, notes, ingredient_groups, instructions,
+              created_at, updated_at, revision, current_version_id, archived_at, added_by)
+    on public.recipes to anon;
 
 -- ---------- Suggestions ----------
 
@@ -156,6 +167,10 @@ begin
         if private.recipe_content(new) = private.recipe_content(old) then
             new.updated_at := old.updated_at;
             new.archived_at := old.archived_at;
+            -- Nothing changed, so nothing is recorded: the note and suggestion meant for this change must not
+            -- carry over to another write later in the same transaction.
+            perform set_config('cookbook.note', '', true);
+            perform set_config('cookbook.suggestion', '', true);
             return new;
         end if;
         if cascade and (private.recipe_content(new) - 'category') <> (private.recipe_content(old) - 'category') then
@@ -209,7 +224,10 @@ begin
     perform set_config('cookbook.note', coalesce(note, ''), true);
     r := private.insert_recipe(recipe);
     -- The author looks after their own recipe. An owner's recipe is theirs too (owners can change any recipe anyway).
-    update public.recipes set steward_id = c.person where id = r.id returning * into r;
+    -- added_by is the person's own name, also when their agent adds it.
+    update public.recipes set steward_id = c.person,
+        added_by = coalesce((select e.display_name from public.editors e where e.user_id = c.person), '')
+    where id = r.id returning * into r;
     return to_jsonb(r);
 end $$;
 
@@ -301,6 +319,12 @@ begin
     if cur.archived_at is not null then
         raise exception 'This recipe is archived.' using errcode = 'PT422', hint = 'recipe_archived';
     end if;
+    -- Photos go straight to public storage, so a suggested photo would be public before anyone approved it.
+    -- Leaving the photo out keeps the recipe's photo.
+    if recipe ? 'photo' and private.field(recipe, 'photo') <> cur.photo then
+        raise exception 'A suggestion cannot change the photo yet.' using errcode = 'PT422', hint = 'suggestion_photo';
+    end if;
+    recipe := recipe || jsonb_build_object('photo', cur.photo);
     -- Check the suggestion would make a valid recipe, without changing anything.
     begin
         perform private.apply_recipe(cur, recipe);
@@ -359,7 +383,7 @@ begin
     if cur.archived_at is not null then
         raise exception 'This recipe is archived. Restore it first.' using errcode = 'PT422', hint = 'recipe_archived';
     end if;
-    if cur.revision <> s.base_revision and not over_newer_changes then
+    if cur.revision <> s.base_revision and over_newer_changes is not true then  -- null is not a yes
         raise exception 'The recipe changed after this suggestion was made.' using errcode = 'PT409',
             hint = 'suggestion_outdated',
             detail = json_build_object('base_revision', s.base_revision, 'current_revision', cur.revision)::text;
@@ -367,6 +391,10 @@ begin
     perform set_config('cookbook.note', coalesce(nullif(accept_suggestion.note, ''), 'Accepted a suggestion from ' || s.author_name), true);
     perform set_config('cookbook.suggestion', s.id::text, true);
     saved := private.apply_recipe(cur, s.proposed);
+    -- If the recipe already said exactly this, nothing changes and no version is recorded: the suggestion is
+    -- accepted at the current revision. Either way the settings are cleared here, so they reach nothing else.
+    perform set_config('cookbook.note', '', true);
+    perform set_config('cookbook.suggestion', '', true);
     update public.suggestions set status = 'accepted', decided_by = c.person, decided_by_name = c.name,
         decided_at = clock_timestamp(), decision_note = left(coalesce(accept_suggestion.note, ''), 2000), accepted_revision = saved.revision
     where id = s.id;
@@ -430,6 +458,15 @@ exception when check_violation then
     perform private.invalid('names are at most 60 characters');
 end $$;
 
+-- For the recovery backup (owners and their agent only): who can edit, their names, and who the agent acts for.
+create or replace function public.backup_people() returns jsonb
+language plpgsql stable security definer set search_path = '' as $$
+begin
+    perform private.require_owner();
+    return (select coalesce(jsonb_agg(jsonb_build_object('user_id', e.user_id, 'is_owner', e.is_owner, 'is_agent', e.is_agent,
+            'display_name', e.display_name, 'acts_for', e.acts_for) order by e.user_id), '[]') from public.editors e);
+end $$;
+
 -- Used by the category rules below. Says only whether the caller is an owner.
 create function public.i_am_owner() returns boolean
 language sql stable security definer set search_path = '' as $$
@@ -441,12 +478,12 @@ $$;
 revoke all on all functions in schema private from public, anon, authenticated;
 revoke all on function public.suggest_change(text, bigint, jsonb, text),
     public.accept_suggestion(bigint, bigint, text, boolean), public.decline_suggestion(bigint, text),
-    public.withdraw_suggestion(bigint), public.my_rights(), public.set_my_name(text), public.i_am_owner()
-    from public, anon, authenticated;
+    public.withdraw_suggestion(bigint), public.my_rights(), public.set_my_name(text), public.i_am_owner(),
+    public.backup_people() from public, anon, authenticated;
 grant execute on function public.suggest_change(text, bigint, jsonb, text),
     public.accept_suggestion(bigint, bigint, text, boolean), public.decline_suggestion(bigint, text),
-    public.withdraw_suggestion(bigint), public.my_rights(), public.set_my_name(text), public.i_am_owner()
-    to authenticated;
+    public.withdraw_suggestion(bigint), public.my_rights(), public.set_my_name(text), public.i_am_owner(),
+    public.backup_people() to authenticated;
 
 -- ---------- Categories: owners only ----------
 
