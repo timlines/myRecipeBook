@@ -57,14 +57,24 @@ img {
 /* ---------- Site header ---------- */
 
 /* ☰ on the left, the title label in the middle, … on the right (recipe pages). */
+/* One slim bar on every page, like a phone app: ☰ on the left, the title in the middle, ☀ and … on the right.
+   It stays at the top while the page scrolls. */
 .top-bar {
+    position: sticky;
+    top: 0;
+    z-index: 12;
     display: grid;
-    grid-template-columns: 3rem 1fr 6.5rem; /* room for ☀ and … on the right */
+    grid-template-columns: 1fr auto 1fr; /* the title stays centred whatever sits on either side */
     align-items: center;
     gap: 0.5rem;
-    max-width: 68rem;
-    margin: 0 auto;
-    padding: 0.9rem 0.75rem;
+    margin: 0 0 0.75rem;
+    padding: calc(0.45rem + env(safe-area-inset-top)) max(0.75rem, calc((100vw - 68rem) / 2 + 0.75rem)) 0.45rem;
+    background: var(--kraft) url("../images/kraft.svg");
+    box-shadow: 0 2px 6px rgb(60 40 20 / 0.2);
+}
+
+#menu-button {
+    justify-self: start;
 }
 
 .page-actions {
@@ -83,25 +93,34 @@ img {
     display: none;
 }
 
-/* ☰ and … float in the top corners and stay on screen while the page scrolls, like the Claude app.
-   Their grid cells stay empty, so the title label keeps its place in the middle. */
-#menu-button,
 .page-actions {
-    position: fixed;
-    top: calc(0.9rem + env(safe-area-inset-top));
-    z-index: 12;
+    justify-self: end;
 }
 
-#menu-button {
-    left: max(0.75rem, calc((100vw - 68rem) / 2 + 0.75rem));
+.top-bar .round-button {
+    width: 2.75rem;
+    height: 2.75rem;
 }
 
-.page-actions {
-    right: max(0.75rem, calc((100vw - 68rem) / 2 + 0.75rem));
-}
-
+/* The title in the bar: no label box, just the handwriting. */
 .top-bar .site-header {
     grid-column: 2;
+    margin: 0;
+    padding: 0;
+    background: none;
+    box-shadow: none;
+    white-space: nowrap;
+}
+
+.top-bar .site-title {
+    font-size: 1.7rem;
+    line-height: 1.1;
+}
+
+.top-bar .site-subtitle {
+    margin: 0;
+    font-size: 1rem;
+    line-height: 1.1;
 }
 
 /* A paper label set into the cover. */
@@ -672,8 +691,8 @@ button:focus-visible,
         grid-template-columns: repeat(2, 1fr);
     }
 
-    .site-title {
-        font-size: 3.25rem;
+    .top-bar .site-title {
+        font-size: 2.1rem;
     }
 }
 
@@ -1038,18 +1057,14 @@ mark.found.current {
     opacity: 0.55;
 }
 
-/* Phones: a smaller title label so ☰ and … fit beside it. */
+/* Phones: just the title in the bar; "A Cooking Journal" shows on bigger screens. */
 @media (max-width: 39.99rem) {
-    .site-header {
-        padding: 0.35rem 0.7rem 0.45rem;
+    .top-bar .site-subtitle {
+        display: none;
     }
 
-    .site-title {
-        font-size: 1.4rem;
-    }
-
-    .site-subtitle {
-        font-size: 0.85rem;
+    .top-bar .site-title {
+        font-size: 1.55rem;
     }
 }
 
