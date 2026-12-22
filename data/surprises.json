@@ -1,20 +1,140 @@
 {
   "about": "Family surprises: splash lines under the search on the home page, and secret recipes found only by searching their exact word. Not recipes: never counted, listed, imported or backed up. Add one by adding an entry. Kaylee approves anything from family conversations before it goes live.",
   "splash": [
-    { "text": "Throw Up Stew" },
-    { "text": "Powered by Spaco" },
-    { "text": "If you don't like it, there is a PB&J" },
-    { "text": "Anything but beets and raisins" },
-    { "text": "The Percival Ghost approves", "weight": 0.5 },
-    { "text": "Bugaboo's Family Collections" },
-    { "text": "The Secrets of the Deadly X", "weight": 0.5 },
-    { "text": "Now featuring Festive Fajitas" },
-    { "text": "Cook till it's done" }
+    {
+      "text": "Throw Up Stew"
+    },
+    {
+      "text": "Powered by Spaco"
+    },
+    {
+      "text": "If you don't like it, there is a PB&J"
+    },
+    {
+      "text": "Anything but beets and raisins"
+    },
+    {
+      "text": "The Percival Ghost approves",
+      "weight": 0.5
+    },
+    {
+      "text": "Bugaboo's Family Collections"
+    },
+    {
+      "text": "The Secrets of the Deadly X",
+      "weight": 0.5
+    },
+    {
+      "text": "Now featuring Festive Fajitas"
+    },
+    {
+      "text": "Cook till it's done"
+    }
   ],
   "secrets": [
     {
+      "id": "throw-up-stew",
+      "words": [
+        "throw up stew",
+        "throwup stew",
+        "throw-up stew"
+      ],
+      "title": "Throw Up Stew",
+      "chef": "",
+      "category": "Soups & Salads",
+      "yield": "6 servings",
+      "photo": "",
+      "sourceUrl": "",
+      "ingredientGroups": [
+        {
+          "name": "",
+          "ingredients": [
+            {
+              "amount": "2",
+              "unit": "lb",
+              "name": "beef stew meat, in 1-inch cubes"
+            },
+            {
+              "amount": "1/4",
+              "unit": "cup",
+              "name": "flour"
+            },
+            {
+              "amount": "2",
+              "unit": "tbsp",
+              "name": "oil"
+            },
+            {
+              "amount": "1",
+              "unit": "",
+              "name": "onion, chopped"
+            },
+            {
+              "amount": "2",
+              "unit": "",
+              "name": "garlic cloves, minced"
+            },
+            {
+              "amount": "4",
+              "unit": "cup",
+              "name": "beef broth"
+            },
+            {
+              "amount": "2",
+              "unit": "tbsp",
+              "name": "tomato paste"
+            },
+            {
+              "amount": "1",
+              "unit": "tsp",
+              "name": "dried thyme"
+            },
+            {
+              "amount": "4",
+              "unit": "",
+              "name": "carrots, in chunks"
+            },
+            {
+              "amount": "3",
+              "unit": "",
+              "name": "potatoes, in chunks"
+            },
+            {
+              "amount": "2",
+              "unit": "",
+              "name": "celery stalks, sliced"
+            },
+            {
+              "amount": "1",
+              "unit": "tsp",
+              "name": "salt"
+            },
+            {
+              "amount": "1/2",
+              "unit": "tsp",
+              "name": "pepper"
+            }
+          ]
+        }
+      ],
+      "instructions": [
+        "Toss the beef in the flour.",
+        "Brown the beef in the oil in a large pot, in batches. Set aside.",
+        "Cook the onion in the same pot until soft, about 5 minutes. Add the garlic for 1 minute.",
+        "Stir in the broth, tomato paste, thyme, salt and pepper, scraping up the browned bits. Return the beef.",
+        "Cover and simmer 1 1/2 hours, until the beef is tender.",
+        "Add the carrots, potatoes and celery. Simmer 30 to 40 minutes more, until the vegetables are tender.",
+        "Serve. It is just beef stew. Whatever the name says."
+      ],
+      "notes": "It's just beef stew, whatever Brooke calls it. A classic stand-in until Kaylee's own version takes its place."
+    },
+    {
       "id": "spacos",
-      "words": ["spaco", "spacos", "spaghetti tacos"],
+      "words": [
+        "spaco",
+        "spacos",
+        "spaghetti tacos"
+      ],
       "title": "Spacos (Spaghetti Tacos)",
       "chef": "",
       "category": "Main Dishes",
@@ -25,13 +145,41 @@
         {
           "name": "",
           "ingredients": [
-            { "amount": "8", "unit": "oz", "name": "spaghetti" },
-            { "amount": "1", "unit": "lb", "name": "ground beef or Italian sausage" },
-            { "amount": "1", "unit": "jar", "name": "marinara sauce (24 oz)" },
-            { "amount": "1", "unit": "tsp", "name": "Italian seasoning" },
-            { "amount": "12", "unit": "", "name": "hard taco shells" },
-            { "amount": "1", "unit": "cup", "name": "shredded mozzarella" },
-            { "amount": "1/2", "unit": "cup", "name": "grated Parmesan" }
+            {
+              "amount": "8",
+              "unit": "oz",
+              "name": "spaghetti"
+            },
+            {
+              "amount": "1",
+              "unit": "lb",
+              "name": "ground beef or Italian sausage"
+            },
+            {
+              "amount": "1",
+              "unit": "jar",
+              "name": "marinara sauce (24 oz)"
+            },
+            {
+              "amount": "1",
+              "unit": "tsp",
+              "name": "Italian seasoning"
+            },
+            {
+              "amount": "12",
+              "unit": "",
+              "name": "hard taco shells"
+            },
+            {
+              "amount": "1",
+              "unit": "cup",
+              "name": "shredded mozzarella"
+            },
+            {
+              "amount": "1/2",
+              "unit": "cup",
+              "name": "grated Parmesan"
+            }
           ]
         }
       ],
@@ -47,7 +195,12 @@
     },
     {
       "id": "pbj",
-      "words": ["pb&j", "pbj", "pb and j", "pbnj"],
+      "words": [
+        "pb&j",
+        "pbj",
+        "pb and j",
+        "pbnj"
+      ],
       "title": "If You Don't Like It, There Is a PB&J",
       "chef": "Cody",
       "category": "Main Dishes",
@@ -58,9 +211,21 @@
         {
           "name": "",
           "ingredients": [
-            { "amount": "2", "unit": "", "name": "slices bread" },
-            { "amount": "2", "unit": "tbsp", "name": "peanut butter" },
-            { "amount": "1", "unit": "tbsp", "name": "jelly" }
+            {
+              "amount": "2",
+              "unit": "",
+              "name": "slices bread"
+            },
+            {
+              "amount": "2",
+              "unit": "tbsp",
+              "name": "peanut butter"
+            },
+            {
+              "amount": "1",
+              "unit": "tbsp",
+              "name": "jelly"
+            }
           ]
         }
       ],
