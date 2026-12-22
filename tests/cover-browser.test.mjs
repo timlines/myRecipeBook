@@ -20,13 +20,15 @@ try {
         result.closedBar = getComputedStyle(document.body).getPropertyValue('--bar');
         result.menuOnTop = Number(getComputedStyle(document.querySelector('.top-bar')).zIndex) > Number(getComputedStyle(document.querySelector('.cover-layer')).zIndex);
         window.scrollTo(0, document.querySelector('.cover-runway').offsetHeight + 10);
-        await pause(300);
+        // Wait for the page to catch up (slower when many tests run at once), up to 3 seconds.
+        for (let i = 0; i < 30 && !document.querySelector('.cover-layer').classList.contains('opened'); i += 1) await pause(100);
         result.opened = document.querySelector('.cover-layer').classList.contains('opened');
         result.openBar = getComputedStyle(document.body).getPropertyValue('--bar');
         window.scrollTo(0, 0);
         await pause(200);
         document.querySelector('.cover-search').click();
-        await pause(1200);
+        const search = document.querySelector('#app .search');
+        for (let i = 0; i < 40 && document.activeElement !== search; i += 1) await pause(100);
         result.searchFocused = document.activeElement === document.querySelector('#app .search');
     }
     // Leaving and coming back home: straight to the recipes.
