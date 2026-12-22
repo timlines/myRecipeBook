@@ -1,7 +1,7 @@
 // The Archive page: recipes taken out of the book. Nothing is ever deleted, so any of them can come back.
 // Only signed-in editors see this page; visitors never see archived recipes anywhere.
 import { canManage, restoreRecipe } from './book.js';
-import { button, element, link } from './dom.js';
+import { button, element } from './dom.js';
 import { attempt, problemMessage } from './editor.js';
 
 const when = (time) => new Date(time).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
@@ -26,7 +26,7 @@ export function archivePage(book, refresh) {
         item.append(element('span', `${recipe.title} (archived ${when(archivedAt)})`), ...(canManage(book, recipe) ? [restore] : []));
         list.append(item);
     }
-    page.append(link('← All recipes', '#', 'back-link'), element('h1', 'Archive'),
+    page.append(element('h1', 'Archive'),
         element('p', 'Archived recipes are hidden from the book. Restore one to put it back.', 'hint'), message,
         book.archived.length ? list : element('p', 'Nothing is archived.'));
     return page;

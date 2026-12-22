@@ -2,6 +2,7 @@
 //   (no hash)         -> recipe gallery with search and categories
 //   #cloud-biscuits   -> that recipe's details
 //   #/settings        -> this device's settings (everyone)
+//   #/secret/spacos   -> a secret recipe, found only by searching its exact word (data/surprises.json)
 //   #/new, #/edit/cloud-biscuits, #/manage, #/archive, #/login -> pages for the cookbook's editors
 // ☰ (top left, every page) and … (top right, recipe pages) are in nav.js.
 // Hash links work on any static host (Vercel included) with no server routing,
@@ -17,6 +18,8 @@ import { awakeButton, closeDrawer, closeFind, icon, openDrawer, recipeActions, r
 import { removeCover, showCover } from './cover.js';
 import { settingsPage } from './settings.js';
 import { suggestionsPage, suggestionsSection } from './suggestions.js';
+import { findSecret, loadSurprises, splashLine } from './surprises.js';
+import { achievementCard, recordSecret } from './ghost.js';
 import { isSignedIn } from './supabase.js';
 import { keepAwakeOnRecipe, stopKeepingAwake } from './wake-lock.js';
 
@@ -73,9 +76,27 @@ function renderGallery(book) {
     const sections = element('div', undefined, 'sections');
     const message = element('p', undefined, 'status');
     message.setAttribute('role', 'status');
+    // A family line in pencil under the search, a different one each visit.
+    const splash = element('p', undefined, 'splash');
+    splashLine().then((line) => { splash.textContent = line; });
+    // A secret recipe shows only for its exact word, above everything else, and is never counted.
+    const secretSpot = element('div', undefined, 'secret-spot');
+    let secrets = [];
+    loadSurprises().then((surprises) => { secrets = surprises.secrets; if (filters.text) showMatches(); });
 
     // The book reads like a cookbook: a heading per category, its recipes under it.
     function showMatches() {
+        const secret = findSecret(secrets, filters.text);
+        secretSpot.replaceChildren();
+        if (secret) {
+            const card = link(undefined, `#/secret/${encodeURIComponent(secret.id)}`, `card secret-card theme-${secret.theme ?? 'classified'}`);
+            card.append(element('div', '?', 'photo-placeholder'), element('h2', secret.title, 'card-title'));
+            const item = element('li');
+            item.append(card);
+            const list = element('ul', undefined, 'gallery');
+            list.append(item);
+            secretSpot.append(element('p', 'You found a secret recipe!', 'secret-found'), list);
+        }
         const matches = findRecipes(recipes, filters);
         const order = [...categories, ...new Set(matches.map((recipe) => recipe.category).filter((name) => !categories.includes(name)))];
         sections.replaceChildren(...order.flatMap((name) => {
@@ -89,7 +110,7 @@ function renderGallery(book) {
             section.append(heading, list);
             return [section];
         }));
-        message.textContent = matches.length ? '' : 'No recipes found.';
+        message.textContent = matches.length || secret ? '' : 'No recipes found.';
     }
 
     // Categories live behind a small button in the search box; the chosen one shows as a chip there.
@@ -156,7 +177,7 @@ function renderGallery(book) {
 
     showMatches();
     document.title = SITE_NAME;
-    container.replaceChildren(element('h1', 'Recipes', 'visually-hidden'), savedCopyNotice(book), box, message, sections);
+    container.replaceChildren(element('h1', 'Recipes', 'visually-hidden'), savedCopyNotice(book), box, splash, secretSpot, message, sections);
     if (shownPages === 1 && !filters.text && !filters.category) {
         showCover(container, () => setTimeout(() => search.focus({ preventScroll: true }), 450));
     }
@@ -208,7 +229,8 @@ function ingredientSection(groups, onBatch) {
     return section;
 }
 
-function renderRecipe(recipe, book) {
+// secret: a recipe from data/surprises.json. Same page, but no menu actions and not added to Recent.
+function renderRecipe(recipe, book, { secret = false } = {}) {
 
     const header = element('header', undefined, 'recipe-header');
     header.append(element('h1', recipe.title));
@@ -220,6 +242,15 @@ function renderRecipe(recipe, book) {
 
     const article = element('article', undefined, 'recipe');
     article.append(header);
+    if (secret) {
+        // Each secret has its own look (css: "Secret recipes"), and a stamp across the top of the page.
+        const theme = recipe.theme ?? 'classified';
+        document.body.dataset.secret = theme;
+        article.classList.add('secret-recipe');
+        const stamp = element('div', recipe.stamp ?? 'Secret', 'secret-stamp');
+        header.prepend(stamp);
+        header.append(element('p', 'A secret recipe. Shh.', 'secret-found'));
+    }
 
     if (recipe.photo) {
         const photo = element('img', undefined, 'photo');
@@ -248,7 +279,7 @@ function renderRecipe(recipe, book) {
         article.append(source);
     }
 
-    if (isEditor(book)) {
+    if (isEditor(book) && !secret) { // secret recipes are not in the cookbook, so nothing to suggest
         const suggestions = suggestionsSection(recipe, book, showCurrentPage);
         if (suggestions) article.append(suggestions);
     }
@@ -257,8 +288,12 @@ function renderRecipe(recipe, book) {
     container.replaceChildren(savedCopyNotice(book), article);
     // Keep Screen Awake: a sun beside … shows it (filled while the screen is kept on) and switches it.
     const sun = awakeButton();
-    pageActions.replaceChildren(sun.button, recipeActions({ recipe, book, article, onChanged: showCurrentPage }));
-    rememberRecent(recipe.id);
+    if (secret) {
+        pageActions.replaceChildren(sun.button);
+    } else {
+        pageActions.replaceChildren(sun.button, recipeActions({ recipe, book, article, onChanged: showCurrentPage }));
+        rememberRecent(recipe.id);
+    }
     keepAwakeOnRecipe(sun.show);
 }
 
@@ -313,10 +348,19 @@ async function showCurrentPage() {
         pageActions.replaceChildren();
         // A dot on ☰ when suggestions are waiting for this person.
         document.getElementById('menu-button')?.classList.toggle('has-news', isEditor(book) && waitingForMe(book).length > 0);
+        delete document.body.dataset.secret; // a secret recipe's look ends when you leave it
         if (!route) renderGallery(book);
         else if (route === '/settings') {
             container.replaceChildren(settingsPage(book, showCurrentPage));
             document.title = `Settings | ${SITE_NAME}`;
+        } else if (route.startsWith('/secret/')) {
+            const { secrets } = await loadSurprises();
+            const secret = secrets.find((item) => item.id === route.slice('/secret/'.length));
+            if (thisVisit !== visit) return;
+            if (!secret) throw new Error('There is no page here.');
+            renderRecipe({ ingredientGroups: [], instructions: [], ...secret }, book, { secret: true });
+            // The last of the set unlocks the Percival Ghost: a card at the top of this page, once.
+            if (recordSecret(secret.id, secrets.map((item) => item.id))) container.prepend(achievementCard());
         } else if (route.startsWith('/')) renderEditorPage(route, book);
         else renderRecipe(findRecipe(book, route), book);
         window.scrollTo(0, 0);

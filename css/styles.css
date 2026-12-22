@@ -1163,11 +1163,15 @@ body.has-cover .top-bar .site-header {
 
 .cover {
     position: absolute;
-    inset: max(0.6rem, env(safe-area-inset-top)) 0.6rem 0.6rem 0.9rem;
-    max-width: 34rem;
-    margin: 0 auto;
+    /* As wide as the page under it (set by js/cover.js), hinged on its left edge. */
+    top: max(0.6rem, env(safe-area-inset-top));
+    bottom: 0.6rem;
+    left: var(--cover-left, 0.9rem);
+    width: var(--cover-width, calc(100% - 1.5rem));
     transform-origin: left center;
     transform: rotateY(calc(var(--open, 0) * -168deg));
+    /* Fades over the last part of the turn, so a book left nearly open never sits over the bar or the desk. */
+    opacity: clamp(0, (1 - var(--open, 0)) * 5, 1);
     transform-style: preserve-3d;
     pointer-events: auto;
 }
@@ -1281,7 +1285,13 @@ body.has-cover .top-bar .site-header {
 }
 
 .cover-layer.still .cover {
+    left: 0.9rem;
+    width: auto;
+    right: 0.6rem;
+    max-width: 68rem;
+    margin: 0 auto;
     transform: none;
+    opacity: 1;
 }
 
 .cover-layer.still .cover-shade,
@@ -1426,4 +1436,306 @@ body.has-cover .top-bar .site-header {
     .suggested-part h4 {
         grid-column: 1 / -1;
     }
+}
+/* ---------- Family surprises (data/surprises.json) ---------- */
+/* A line pencilled under the search: quiet, but dark enough to read. */
+.splash {
+    margin: 0.5rem 0.25rem 0;
+    color: #5b4f45;
+    font-family: var(--hand);
+    font-size: 1.15rem;
+    line-height: 1.3;
+    text-align: right;
+    transform: rotate(-1.5deg);
+}
+
+.secret-found {
+    margin: 0.75rem 0 0.25rem;
+    color: var(--accent);
+    font-family: var(--hand);
+    font-size: 1.3rem;
+}
+
+.secret-card .photo-placeholder {
+    font-size: 4rem;
+}
+
+/* Most visits have no line: then the page looks exactly as it always does. */
+.splash:empty {
+    display: none;
+}
+
+/* ---------- Secret recipes: each has its own look (data/surprises.json "theme") ----------
+   The recipe stays easy to read while cooking: high-contrast text, and the stamp never covers it. */
+.secret-recipe .recipe-header {
+    position: relative;
+}
+
+.secret-stamp {
+    display: inline-block;
+    margin: 0 0 0.75rem;
+    padding: 0.2rem 0.7rem;
+    border: 3px solid currentColor;
+    border-radius: 6px;
+    color: #a3261b;
+    font-family: "Arial Black", Impact, sans-serif;
+    font-size: 1rem;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    transform: rotate(-6deg);
+    opacity: 0.9;
+    animation: stamp 0.35s ease-out 0.2s both;
+}
+
+@keyframes stamp {
+    from {
+        transform: rotate(-6deg) scale(2.2);
+        opacity: 0;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .secret-stamp {
+        animation: none;
+    }
+}
+
+/* Dark looks keep the page's own colours on the recipe only: the bar and its buttons stay as everywhere else. */
+body[data-secret="classified"] .page {
+    --text: #efe6d3;
+    --muted: #c9bba3;
+    --accent: #ff6b5c;
+    --rule: #4a3c36;
+    --card: #2a2421;
+    --paper: #171312;
+    color: var(--text);
+}
+
+/* Classified: the dark side. Black page, cream text, red headings. */
+
+body[data-secret="classified"] .page {
+    background: #171312;
+    box-shadow: 0 2px 4px rgb(0 0 0 / 0.5), 4px 8px 18px rgb(0 0 0 / 0.5);
+}
+
+body[data-secret="classified"] .secret-stamp {
+    color: #ff4d3d;
+}
+
+/* Emergency ration: hazard stripes and a stencil title. */
+body[data-secret="emergency"] .page {
+    --accent: #a3261b;
+}
+
+body[data-secret="emergency"] .page {
+    background:
+        repeating-linear-gradient(-45deg, #1c1a19 0 14px, #d9372a 14px 28px) top / 100% 12px no-repeat,
+        url("../images/specks.svg"),
+        var(--paper);
+    padding-top: 2.5rem;
+}
+
+body[data-secret="emergency"] .recipe h1 {
+    font-family: "Arial Black", Impact, sans-serif;
+    letter-spacing: 0.02em;
+    text-transform: uppercase;
+}
+
+body[data-secret="emergency"] .secret-stamp {
+    color: #1c1a19;
+    background: #f6d23d;
+    border-color: #1c1a19;
+}
+
+/* Golden ticket: a gold-foil frame and a gold seal. */
+body[data-secret="gold"] .page {
+    --accent: #7a5a00;
+    --paper: #fffaf0;
+}
+
+body[data-secret="gold"] .page {
+    background:
+        url("../images/specks.svg"),
+        linear-gradient(#fffaf0, #fdf3d9);
+    box-shadow: inset 0 0 0 6px #d4a72c, inset 0 0 0 9px #f3d77a, 0 2px 4px rgb(40 20 5 / 0.4), 4px 8px 18px rgb(40 20 5 / 0.4);
+}
+
+body[data-secret="gold"] .secret-stamp {
+    border-radius: 50%;
+    padding: 1.1rem 0.6rem;
+    color: #5c4300;
+    background: radial-gradient(circle at 35% 30%, #fff1b8, #e2b33a 55%, #b8860b);
+    border-color: #8a6400;
+    transform: rotate(-10deg);
+}
+
+/* Late night: deep cocoa, warm cream text, a few marshmallows in the corner. */
+body[data-secret="late-night"] .page {
+    --text: #f6ead8;
+    --muted: #d9c4a8;
+    --accent: #f2c38b;
+    --rule: #5e4334;
+    --card: #3b2a21;
+    --paper: #2e1f18;
+    color: var(--text);
+}
+
+body[data-secret="late-night"] .page {
+    background:
+        radial-gradient(circle at 92% 3%, #fffdf6 0 10px, transparent 11px),
+        radial-gradient(circle at 86% 5%, #fff4e6 0 8px, transparent 9px),
+        radial-gradient(circle at 95% 8%, #fffdf6 0 7px, transparent 8px),
+        #2e1f18;
+}
+
+body[data-secret="late-night"] .secret-stamp {
+    color: #f2c38b;
+}
+
+/* Their cards in search results. */
+.secret-card.theme-classified {
+    background: #171312;
+    color: #efe6d3;
+}
+
+.secret-card.theme-classified .photo-placeholder {
+    background: #2a2421;
+    color: #ff4d3d;
+}
+
+.secret-card.theme-emergency {
+    border-top: 10px solid transparent;
+    border-image: repeating-linear-gradient(-45deg, #1c1a19 0 10px, #d9372a 10px 20px) 10;
+}
+
+.secret-card.theme-gold {
+    box-shadow: 0 0 0 3px #d4a72c, 0 2px 6px rgb(60 40 20 / 0.3);
+}
+
+.secret-card.theme-gold .photo-placeholder {
+    color: #b8860b;
+}
+
+.secret-card.theme-late-night {
+    background: #2e1f18;
+    color: #f6ead8;
+}
+
+.secret-card.theme-late-night .photo-placeholder {
+    background: #3b2a21;
+    color: #f2c38b;
+}
+
+/* ---------- The Percival Ghost (js/ghost.js): a hidden achievement ---------- */
+.achievement {
+    position: relative;
+    margin: 0 0 1.25rem;
+    padding: 1rem 2.5rem 1.1rem; /* room for the × on both sides, so the text stays centred */
+    border: 1px solid var(--rule);
+    border-radius: 10px;
+    background: var(--card) url("../images/specks.svg");
+    box-shadow: var(--shadow);
+    color: var(--text);
+    text-align: center;
+    animation: achievement-in 0.5s ease-out both;
+}
+
+@keyframes achievement-in {
+    from {
+        opacity: 0;
+        transform: translateY(-8px);
+    }
+}
+
+.achievement h2 {
+    margin: 0.25rem 0 0;
+    color: var(--accent);
+    font-family: var(--hand);
+    font-size: 1.9rem;
+    font-weight: 400;
+}
+
+.achievement p {
+    margin: 0.2rem 0;
+}
+
+.achievement-kicker {
+    color: var(--muted);
+    font-size: 0.8rem;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+}
+
+.achievement-text {
+    color: var(--muted);
+    font-style: italic;
+}
+
+.achievement-greeting {
+    margin-top: 0.6rem !important;
+    padding-top: 0.6rem;
+    border-top: 1px solid var(--rule);
+    color: #9b2c1f;
+    font-family: var(--hand);
+    font-size: 2rem;
+}
+
+.achievement .ghost-picture {
+    width: 4.5rem;
+    height: auto;
+    margin-top: 0.4rem;
+}
+
+.achievement-close {
+    position: absolute;
+    top: 0.25rem;
+    right: 0.25rem;
+    width: 2.75rem;
+    height: 2.75rem;
+    border: 0;
+    background: none;
+    color: var(--muted);
+    font-size: 1.5rem;
+    cursor: pointer;
+}
+
+/* On the cover: peeks out from behind the right edge for a few seconds, then slips back. */
+.cover-ghost {
+    position: absolute;
+    right: 0;
+    bottom: 14%;
+    width: 4.5rem;
+    height: 5.5rem;
+    overflow: hidden;
+    pointer-events: none;
+}
+
+.cover-ghost .ghost-picture {
+    width: 4.5rem;
+    height: auto;
+    transform: translateX(110%) rotate(-8deg);
+    animation: ghost-peek 7s ease-in-out 1.2s both;
+}
+
+@keyframes ghost-peek {
+    15%, 70% {
+        transform: translateX(38%) rotate(-8deg);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .achievement {
+        animation: none;
+    }
+
+    .cover-ghost .ghost-picture {
+        animation: none;
+        transform: translateX(38%) rotate(-8deg); /* simply there, half hidden */
+    }
+}
+
+/* On the two dark secret pages, a brighter red, so "Merry Christmas!" reads clearly. */
+body[data-secret="classified"] .achievement-greeting,
+body[data-secret="late-night"] .achievement-greeting {
+    color: #ff8a7a;
 }

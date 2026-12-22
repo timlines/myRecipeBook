@@ -1,0 +1,370 @@
+{
+  "about": "Family surprises: a splash line under the search on the home page, on about 1 in 5 page loads (splashChance; gone again on refresh), and secret recipes found only by searching their exact word. Not recipes: never counted, listed, imported or backed up. Add one by adding an entry. Kaylee approves anything from family conversations before it goes live.",
+  "splashChance": 0.2,
+  "splash": [
+    {
+      "text": "Throw Up Stew"
+    },
+    {
+      "text": "Powered by Spaco"
+    },
+    {
+      "text": "If you don't like it, there is a PB&J"
+    },
+    {
+      "text": "Anything but beets and raisins"
+    },
+    {
+      "text": "The Percival Ghost approves",
+      "weight": 0.5
+    },
+    {
+      "text": "Bugaboo's Family Collections"
+    },
+    {
+      "text": "The Secrets of the Deadly X",
+      "weight": 0.5
+    },
+    {
+      "text": "Now featuring Festive Fajitas"
+    },
+    {
+      "text": "Cook till it's done"
+    },
+    {
+      "text": "Babbling Brook"
+    },
+    {
+      "text": "Meg-a-moo"
+    },
+    {
+      "text": "Jer Bear"
+    },
+    {
+      "text": "John Boy"
+    },
+    {
+      "text": "Hot Coco"
+    },
+    {
+      "text": "Babbling Brook's Recipes (results may vary)"
+    },
+    {
+      "text": "Brooke has notes"
+    },
+    {
+      "text": "Babbling Brook approves this message"
+    },
+    {
+      "text": "Meg-a-moo's Midnight Snacks"
+    },
+    {
+      "text": "Moo-velous Recipes by Meg-a-moo"
+    },
+    {
+      "text": "Meg-a-moo was here"
+    },
+    {
+      "text": "Jer Bear's Hibernation Menu"
+    },
+    {
+      "text": "Jer Bear tested, Jer Bear approved"
+    },
+    {
+      "text": "Bear-ly Edible, by Jer Bear"
+    },
+    {
+      "text": "John Boy's Recipes"
+    },
+    {
+      "text": "Hot Coco's Famous Hot Cocoa"
+    },
+    {
+      "text": "Ask John Boy, he has a PB&J"
+    },
+    {
+      "text": "Hot Coco's Kitchen: Now Serving PB&J"
+    },
+    {
+      "text": "Taste-tested by Jer Bear and Meg-a-moo"
+    },
+    {
+      "text": "Babbling Brook and John Boy argued about this one"
+    }
+  ],
+  "secrets": [
+    {
+      "id": "throw-up-stew",
+      "words": [
+        "throw up stew",
+        "throwup stew",
+        "throw-up stew"
+      ],
+      "title": "Throw Up Stew",
+      "theme": "classified",
+      "stamp": "Top secret",
+      "chef": "",
+      "category": "Soups & Salads",
+      "yield": "6 servings",
+      "photo": "secrets/throw-up-stew.jpg",
+      "sourceUrl": "",
+      "ingredientGroups": [
+        {
+          "name": "",
+          "ingredients": [
+            {
+              "amount": "2",
+              "unit": "lb",
+              "name": "beef stew meat, in 1-inch cubes"
+            },
+            {
+              "amount": "1/4",
+              "unit": "cup",
+              "name": "flour"
+            },
+            {
+              "amount": "2",
+              "unit": "tbsp",
+              "name": "oil"
+            },
+            {
+              "amount": "1",
+              "unit": "",
+              "name": "onion, chopped"
+            },
+            {
+              "amount": "2",
+              "unit": "",
+              "name": "garlic cloves, minced"
+            },
+            {
+              "amount": "4",
+              "unit": "cup",
+              "name": "beef broth"
+            },
+            {
+              "amount": "2",
+              "unit": "tbsp",
+              "name": "tomato paste"
+            },
+            {
+              "amount": "1",
+              "unit": "tsp",
+              "name": "dried thyme"
+            },
+            {
+              "amount": "4",
+              "unit": "",
+              "name": "carrots, in chunks"
+            },
+            {
+              "amount": "3",
+              "unit": "",
+              "name": "potatoes, in chunks"
+            },
+            {
+              "amount": "2",
+              "unit": "",
+              "name": "celery stalks, sliced"
+            },
+            {
+              "amount": "1",
+              "unit": "tsp",
+              "name": "salt"
+            },
+            {
+              "amount": "1/2",
+              "unit": "tsp",
+              "name": "pepper"
+            }
+          ]
+        }
+      ],
+      "instructions": [
+        "Toss the beef in the flour.",
+        "Brown the beef in the oil in a large pot, in batches. Set aside.",
+        "Cook the onion in the same pot until soft, about 5 minutes. Add the garlic for 1 minute.",
+        "Stir in the broth, tomato paste, thyme, salt and pepper, scraping up the browned bits. Return the beef.",
+        "Cover and simmer 1 1/2 hours, until the beef is tender.",
+        "Add the carrots, potatoes and celery. Simmer 30 to 40 minutes more, until the vegetables are tender.",
+        "Serve. It is just beef stew. Whatever the name says."
+      ],
+      "notes": "It's just beef stew, whatever Brooke calls it. A classic stand-in until Kaylee's own version takes its place."
+    },
+    {
+      "id": "spacos",
+      "words": [
+        "spaco",
+        "spacos",
+        "spaghetti tacos"
+      ],
+      "title": "Spacos (Spaghetti Tacos)",
+      "theme": "gold",
+      "stamp": "Secret",
+      "chef": "",
+      "category": "Main Dishes",
+      "yield": "12 spacos",
+      "photo": "secrets/spacos.jpg",
+      "sourceUrl": "",
+      "ingredientGroups": [
+        {
+          "name": "",
+          "ingredients": [
+            {
+              "amount": "8",
+              "unit": "oz",
+              "name": "spaghetti"
+            },
+            {
+              "amount": "1",
+              "unit": "lb",
+              "name": "ground beef or Italian sausage"
+            },
+            {
+              "amount": "1",
+              "unit": "jar",
+              "name": "marinara sauce (24 oz)"
+            },
+            {
+              "amount": "1",
+              "unit": "tsp",
+              "name": "Italian seasoning"
+            },
+            {
+              "amount": "12",
+              "unit": "",
+              "name": "hard taco shells"
+            },
+            {
+              "amount": "1",
+              "unit": "cup",
+              "name": "shredded mozzarella"
+            },
+            {
+              "amount": "1/2",
+              "unit": "cup",
+              "name": "grated Parmesan"
+            }
+          ]
+        }
+      ],
+      "instructions": [
+        "Cook the spaghetti as the package says. Drain.",
+        "Brown the meat in a large pan and drain the fat. Stir in the marinara and Italian seasoning and simmer 5 minutes.",
+        "Toss the spaghetti in the sauce.",
+        "Warm the taco shells on a baking sheet at 350°F for 5 minutes.",
+        "Fill each shell with spaghetti using tongs. Top with mozzarella and Parmesan.",
+        "Serve right away, before the shells go soft. Forks optional."
+      ],
+      "notes": "A made-up stand-in for the real thing. Jessica, send in the true Spaco and it takes this one's place."
+    },
+    {
+      "id": "pbj",
+      "words": [
+        "pb&j",
+        "pbj",
+        "pb and j",
+        "pbnj"
+      ],
+      "title": "If You Don't Like It, There Is a PB&J",
+      "theme": "emergency",
+      "stamp": "Emergency use only",
+      "chef": "Cody",
+      "category": "Main Dishes",
+      "yield": "1 sandwich (and 1 satisfied picky eater)",
+      "photo": "secrets/pbj.jpg",
+      "sourceUrl": "",
+      "ingredientGroups": [
+        {
+          "name": "",
+          "ingredients": [
+            {
+              "amount": "2",
+              "unit": "",
+              "name": "slices bread"
+            },
+            {
+              "amount": "2",
+              "unit": "tbsp",
+              "name": "peanut butter"
+            },
+            {
+              "amount": "1",
+              "unit": "tbsp",
+              "name": "jelly"
+            }
+          ]
+        }
+      ],
+      "instructions": [
+        "Look at what's for dinner. Decide against it, politely.",
+        "Spread peanut butter on one slice and jelly on the other.",
+        "Press together. Cut diagonally if you're fancy.",
+        "Eat while everyone else enjoys dinner."
+      ],
+      "notes": "Available any night the menu disappoints."
+    },
+    {
+      "id": "hot-cocos-hot-cocoa",
+      "words": [
+        "hot coco",
+        "hot coco's famous hot cocoa",
+        "hot cocos famous hot cocoa",
+        "hot coco's hot cocoa"
+      ],
+      "title": "Hot Coco's Famous Hot Cocoa",
+      "theme": "late-night",
+      "stamp": "Night owls only",
+      "chef": "Hot Coco",
+      "category": "Other",
+      "yield": "2 mugs",
+      "photo": "secrets/hot-cocos-hot-cocoa.jpg",
+      "sourceUrl": "",
+      "ingredientGroups": [
+        {
+          "name": "",
+          "ingredients": [
+            {
+              "amount": "2",
+              "unit": "cup",
+              "name": "milk"
+            },
+            {
+              "amount": "2",
+              "unit": "tbsp",
+              "name": "unsweetened cocoa powder"
+            },
+            {
+              "amount": "3",
+              "unit": "tbsp",
+              "name": "sugar"
+            },
+            {
+              "amount": "1",
+              "unit": "pinch",
+              "name": "salt"
+            },
+            {
+              "amount": "1/4",
+              "unit": "tsp",
+              "name": "vanilla"
+            },
+            {
+              "amount": "",
+              "unit": "",
+              "name": "marshmallows (not optional)"
+            }
+          ]
+        }
+      ],
+      "instructions": [
+        "Whisk the cocoa, sugar and salt with a splash of the milk in a small pot until smooth.",
+        "Whisk in the rest of the milk. Heat over medium, stirring, until steaming. Don't let it boil.",
+        "Take it off the heat and stir in the vanilla.",
+        "Pour into mugs. Add marshmallows until it looks like a bit too many, then add two more.",
+        "Hand one mug to whoever is nearest. Keep the other."
+      ],
+      "notes": "A made-up stand-in in Hot Coco's honor. If he has a real method, it takes this one's place."
+    }
+  ]
+}

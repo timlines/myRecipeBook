@@ -3,6 +3,7 @@
 // Shown once per visit (coming back home from a recipe goes straight to the recipes).
 // With Reduce Motion on, the cover is an ordinary first screen that scrolls away, with no turning.
 import { button, element } from './dom.js';
+import { coverGhost } from './ghost.js';
 import { icon } from './nav.js';
 
 let shown = false; // once per page load
@@ -34,6 +35,8 @@ export function showCover(page, onSearch) {
     const hint = button(undefined, 'cover-hint', open);
     hint.append(element('span', 'Scroll to open'), icon('down'));
     front.append(label, search, hint);
+    const ghost = coverGhost(); // only for someone who found every secret recipe, now and then
+    if (ghost) front.append(ghost);
     const inside = element('div', undefined, 'cover-inside'); // the endpaper, seen as the cover swings past halfway
     inside.setAttribute('aria-hidden', 'true');
     book.append(front, inside);
@@ -47,6 +50,15 @@ export function showCover(page, onSearch) {
     document.body.classList.add('has-cover');
 
     const distance = () => runway.getBoundingClientRect().height || 1;
+    // The cover is the size of the page under it, hinged on the page's left edge (rings included), so on a wide
+    // screen the recipes stay hidden and the turning cover swings out over the desk, never over the recipes.
+    function fit() {
+        const box = page.getBoundingClientRect();
+        const left = Math.max(8, box.left - 16);
+        const right = Math.min(document.documentElement.clientWidth - 8, box.right + 8);
+        document.body.style.setProperty('--cover-left', `${Math.round(left)}px`);
+        document.body.style.setProperty('--cover-width', `${Math.round(Math.max(0, right - left))}px`);
+    }
     function update() {
         const progress = Math.min(1, Math.max(0, window.scrollY / distance()));
         document.body.style.setProperty('--open', progress.toFixed(3));
@@ -55,13 +67,15 @@ export function showCover(page, onSearch) {
     }
     let frame = 0;
     const onScroll = () => { if (!frame) frame = requestAnimationFrame(() => { frame = 0; update(); }); };
+    const onResize = () => { fit(); onScroll(); };
     function open() {
         const target = still ? layer.offsetHeight : distance();
         window.scrollTo({ top: target, behavior: still ? 'auto' : 'smooth' });
     }
     if (!still) {
         window.addEventListener('scroll', onScroll, { passive: true });
-        window.addEventListener('resize', onScroll);
+        window.addEventListener('resize', onResize);
+        fit();
         update();
     } else {
         document.body.style.setProperty('--bar', '1');
@@ -69,12 +83,14 @@ export function showCover(page, onSearch) {
 
     teardown = () => {
         window.removeEventListener('scroll', onScroll);
-        window.removeEventListener('resize', onScroll);
+        window.removeEventListener('resize', onResize);
         cancelAnimationFrame(frame);
         runway.remove();
         layer.remove();
         document.body.classList.remove('has-cover');
         document.body.style.removeProperty('--open');
         document.body.style.removeProperty('--bar');
+        document.body.style.removeProperty('--cover-left');
+        document.body.style.removeProperty('--cover-width');
     };
 }
