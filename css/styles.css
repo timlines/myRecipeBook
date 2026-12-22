@@ -1163,11 +1163,15 @@ body.has-cover .top-bar .site-header {
 
 .cover {
     position: absolute;
-    inset: max(0.6rem, env(safe-area-inset-top)) 0.6rem 0.6rem 0.9rem;
-    max-width: 34rem;
-    margin: 0 auto;
+    /* As wide as the page under it (set by js/cover.js), hinged on its left edge. */
+    top: max(0.6rem, env(safe-area-inset-top));
+    bottom: 0.6rem;
+    left: var(--cover-left, 0.9rem);
+    width: var(--cover-width, calc(100% - 1.5rem));
     transform-origin: left center;
     transform: rotateY(calc(var(--open, 0) * -168deg));
+    /* Fades over the last part of the turn, so a book left nearly open never sits over the bar or the desk. */
+    opacity: clamp(0, (1 - var(--open, 0)) * 5, 1);
     transform-style: preserve-3d;
     pointer-events: auto;
 }
@@ -1281,7 +1285,13 @@ body.has-cover .top-bar .site-header {
 }
 
 .cover-layer.still .cover {
+    left: 0.9rem;
+    width: auto;
+    right: 0.6rem;
+    max-width: 68rem;
+    margin: 0 auto;
     transform: none;
+    opacity: 1;
 }
 
 .cover-layer.still .cover-shade,
