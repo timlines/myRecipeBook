@@ -1080,65 +1080,6 @@ mark.found.current {
 
 .batch-label {
     margin-right: 0.2rem;
-
-/* ---------- Suggestions ---------- */
-
-#menu-button.has-news::after {
-    content: "";
-    position: absolute;
-    top: 0.45rem;
-    right: 0.45rem;
-    width: 0.65rem;
-    height: 0.65rem;
-    border: 2px solid var(--card);
-    border-radius: 50%;
-    background: #b5462e;
-}
-
-.badge {
-    margin-left: auto;
-    min-width: 1.5rem;
-    padding: 0 0.45rem;
-    border-radius: 0.75rem;
-    background: #b5462e;
-    color: #fff;
-    font-size: 0.85rem;
-    line-height: 1.5rem;
-    text-align: center;
-}
-
-.suggestions,
-.suggestions-page {
-    max-width: 40rem;
-    margin: 2rem auto 0;
-}
-
-.suggestion {
-    margin: 0 0 1rem;
-    padding: 0.9rem 1rem;
-    border: 1px solid var(--rule);
-    border-radius: 0.75rem;
-    background: var(--card);
-}
-
-.suggestion:not(.open) {
-    opacity: 0.85;
-}
-
-.suggestion p {
-    margin: 0.2rem 0;
-}
-
-.suggestion-recipe {
-    font-family: var(--hand);
-    font-size: 1.4rem;
-}
-
-.suggestion-note {
-    font-style: italic;
-}
-
-.suggestion-status {
     color: var(--muted);
     font-size: 0.95rem;
 }
@@ -1183,69 +1124,6 @@ mark.found.current {
         height: 1px;
         overflow: hidden;
         clip-path: inset(50%);
-
-.suggestion details {
-    margin: 0.5rem 0;
-}
-
-.suggestion summary {
-    color: var(--accent);
-    cursor: pointer;
-}
-
-.suggested-part {
-    display: grid;
-    grid-template-columns: 1fr;
-    gap: 0.4rem;
-    margin: 0.75rem 0;
-}
-
-.suggested-part h4 {
-    margin: 0;
-    font-family: var(--hand);
-    font-size: 1.2rem;
-    font-weight: normal;
-}
-
-.suggested-part .was,
-.suggested-part .becomes {
-    padding: 0.4rem 0.7rem;
-    border-radius: 0.5rem;
-    font-size: 0.95rem;
-}
-
-.suggested-part .was {
-    background: #f1e9e4;
-}
-
-.suggested-part .becomes {
-    background: #e8ecd5;
-}
-
-.suggested-label {
-    color: var(--muted);
-    font-size: 0.8rem;
-    letter-spacing: 0.05em;
-    text-transform: uppercase;
-}
-
-.suggested-part ul,
-.suggested-part ol {
-    margin: 0;
-    padding-left: 1.2rem;
-}
-
-.hint.warning {
-    color: #8a3a22;
-}
-
-@media (min-width: 40rem) {
-    .suggested-part {
-        grid-template-columns: 1fr 1fr;
-    }
-
-    .suggested-part h4 {
-        grid-column: 1 / -1;
     }
 }
 
@@ -1414,5 +1292,132 @@ body.has-cover .top-bar .site-header {
 @media (prefers-reduced-motion: reduce) {
     .cover-hint .icon {
         animation: none;
+    }
+}
+
+/* ---------- Suggestions ---------- */
+
+#menu-button.has-news::after {
+    content: "";
+    position: absolute;
+    top: 0.45rem;
+    right: 0.45rem;
+    width: 0.65rem;
+    height: 0.65rem;
+    border: 2px solid var(--card);
+    border-radius: 50%;
+    background: #b5462e;
+}
+
+.badge {
+    margin-left: auto;
+    min-width: 1.5rem;
+    padding: 0 0.45rem;
+    border-radius: 0.75rem;
+    background: #b5462e;
+    color: #fff;
+    font-size: 0.85rem;
+    line-height: 1.5rem;
+    text-align: center;
+}
+
+.suggestions,
+.suggestions-page {
+    max-width: 40rem;
+    margin: 2rem auto 0;
+}
+
+.suggestion {
+    margin: 0 0 1rem;
+    padding: 0.9rem 1rem;
+    border: 1px solid var(--rule);
+    border-radius: 0.75rem;
+    background: var(--card);
+}
+
+.suggestion:not(.open) {
+    opacity: 0.85;
+}
+
+.suggestion p {
+    margin: 0.2rem 0;
+}
+
+.suggestion-recipe {
+    font-family: var(--hand);
+    font-size: 1.4rem;
+}
+
+.suggestion-note {
+    font-style: italic;
+}
+
+.suggestion-status {
+    color: var(--muted);
+    font-size: 0.95rem;
+}
+
+.suggestion details {
+    margin: 0.5rem 0;
+}
+
+.suggestion summary {
+    color: var(--accent);
+    cursor: pointer;
+}
+
+.suggested-part {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 0.4rem;
+    margin: 0.75rem 0;
+}
+
+.suggested-part h4 {
+    margin: 0;
+    font-family: var(--hand);
+    font-size: 1.2rem;
+    font-weight: normal;
+}
+
+.suggested-part .was,
+.suggested-part .becomes {
+    padding: 0.4rem 0.7rem;
+    border-radius: 0.5rem;
+    font-size: 0.95rem;
+}
+
+.suggested-part .was {
+    background: #f1e9e4;
+}
+
+.suggested-part .becomes {
+    background: #e8ecd5;
+}
+
+.suggested-label {
+    color: var(--muted);
+    font-size: 0.8rem;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+}
+
+.suggested-part ul,
+.suggested-part ol {
+    margin: 0;
+    padding-left: 1.2rem;
+}
+
+.hint.warning {
+    color: #8a3a22;
+}
+
+@media (min-width: 40rem) {
+    .suggested-part {
+        grid-template-columns: 1fr 1fr;
+    }
+
+    .suggested-part h4 {
+        grid-column: 1 / -1;
     }
 }
