@@ -45,6 +45,51 @@
     },
     {
       "text": "Hot Coco"
+    },
+    {
+      "text": "Babbling Brook's Recipes (results may vary)"
+    },
+    {
+      "text": "Brooke has notes"
+    },
+    {
+      "text": "Babbling Brook approves this message"
+    },
+    {
+      "text": "Meg-a-moo's Midnight Snacks"
+    },
+    {
+      "text": "Moo-velous Recipes by Meg-a-moo"
+    },
+    {
+      "text": "Meg-a-moo was here"
+    },
+    {
+      "text": "Jer Bear's Hibernation Menu"
+    },
+    {
+      "text": "Jer Bear tested, Jer Bear approved"
+    },
+    {
+      "text": "Bear-ly Edible, by Jer Bear"
+    },
+    {
+      "text": "John Boy's Recipes"
+    },
+    {
+      "text": "Hot Coco's Famous Hot Cocoa"
+    },
+    {
+      "text": "Ask John Boy, he has a PB&J"
+    },
+    {
+      "text": "Hot Coco's Kitchen: Now Serving PB&J"
+    },
+    {
+      "text": "Taste-tested by Jer Bear and Meg-a-moo"
+    },
+    {
+      "text": "Babbling Brook and John Boy argued about this one"
     }
   ],
   "secrets": [
@@ -252,6 +297,66 @@
         "Eat while everyone else enjoys dinner."
       ],
       "notes": "Available any night the menu disappoints."
+    },
+    {
+      "id": "hot-cocos-hot-cocoa",
+      "words": [
+        "hot coco",
+        "hot coco's famous hot cocoa",
+        "hot cocos famous hot cocoa",
+        "hot coco's hot cocoa"
+      ],
+      "title": "Hot Coco's Famous Hot Cocoa",
+      "chef": "Hot Coco",
+      "category": "Other",
+      "yield": "2 mugs",
+      "photo": "",
+      "sourceUrl": "",
+      "ingredientGroups": [
+        {
+          "name": "",
+          "ingredients": [
+            {
+              "amount": "2",
+              "unit": "cup",
+              "name": "milk"
+            },
+            {
+              "amount": "2",
+              "unit": "tbsp",
+              "name": "unsweetened cocoa powder"
+            },
+            {
+              "amount": "3",
+              "unit": "tbsp",
+              "name": "sugar"
+            },
+            {
+              "amount": "1",
+              "unit": "pinch",
+              "name": "salt"
+            },
+            {
+              "amount": "1/4",
+              "unit": "tsp",
+              "name": "vanilla"
+            },
+            {
+              "amount": "",
+              "unit": "",
+              "name": "marshmallows (not optional)"
+            }
+          ]
+        }
+      ],
+      "instructions": [
+        "Whisk the cocoa, sugar and salt with a splash of the milk in a small pot until smooth.",
+        "Whisk in the rest of the milk. Heat over medium, stirring, until steaming. Don't let it boil.",
+        "Take it off the heat and stir in the vanilla.",
+        "Pour into mugs. Add marshmallows until it looks like a bit too many, then add two more.",
+        "Hand one mug to whoever is nearest. Keep the other."
+      ],
+      "notes": "A made-up stand-in in Hot Coco's honor. If he has a real method, it takes this one's place."
     }
   ]
 }
