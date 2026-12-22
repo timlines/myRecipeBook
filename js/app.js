@@ -95,23 +95,19 @@ function renderGallery(book) {
         .filter((name) => recipes.some((recipe) => recipe.category === name));
     const box = element('div', undefined, 'search-box');
     const pick = button(undefined, 'category-button');
-    pick.setAttribute('aria-label', 'Choose a category');
     pick.setAttribute('aria-haspopup', 'true');
     pick.setAttribute('aria-expanded', 'false');
-    pick.append(icon('filter'));
-    const chip = button(undefined, 'category-chip');
     const menu = element('div', undefined, 'category-menu');
     menu.setAttribute('role', 'menu');
     menu.setAttribute('aria-label', 'Categories');
     menu.hidden = true;
 
+    // The button shows the chosen category's icon in olive, or the plain filter icon for All.
     function showChip() {
-        chip.hidden = !filters.category;
-        chip.replaceChildren();
-        if (filters.category) {
-            chip.append(icon(filters.category), element('span', filters.category), icon('close'));
-            chip.setAttribute('aria-label', `${filters.category}: show all recipes`);
-        }
+        pick.replaceChildren(icon(filters.category || 'filter'));
+        pick.classList.toggle('chosen', Boolean(filters.category));
+        pick.setAttribute('aria-label', filters.category ? `Category: ${filters.category}. Change category` : 'Choose a category');
+        pick.title = filters.category || 'Choose a category';
     }
     function closeMenu() {
         menu.hidden = true;
@@ -147,8 +143,7 @@ function renderGallery(book) {
     menu.addEventListener('keydown', (event) => {
         if (event.key === 'Escape') { closeMenu(); pick.focus(); }
     });
-    chip.addEventListener('click', () => choose(''));
-    box.append(pick, chip, search, menu);
+    box.append(pick, search, menu);
     showChip();
 
     search.addEventListener('input', () => {

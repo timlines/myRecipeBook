@@ -21,7 +21,7 @@ try {
     // Cookbook headings, in the book's category order, with counts; no old chip rows.
     result.headings = texts('.section-heading');
     result.oldChips = document.querySelectorAll('.categories').length;
-    result.chipHidden = document.querySelector('.category-chip').hidden;
+    result.plain = document.querySelector('.category-button').classList.contains('chosen');
 
     // The button opens the list: All first, then each category that has recipes, with counts.
     document.querySelector('.category-button').click();
@@ -34,7 +34,8 @@ try {
     [...document.querySelectorAll('.category-option')].find((row) => row.dataset.category === 'Desserts').click();
     await pause();
     result.menuHidden = document.querySelector('.category-menu').hidden;
-    result.chip = document.querySelector('.category-chip').textContent;
+    result.chosen = [document.querySelector('.category-button').classList.contains('chosen'), document.querySelector('.category-button').getAttribute('aria-label')];
+    result.noChip = document.querySelectorAll('.category-chip').length;
     result.afterPick = texts('.section-heading');
 
     // Search works inside the category.
@@ -59,12 +60,14 @@ try {
     await pause();
     result.outsideClosed = document.querySelector('.category-menu').hidden;
 
-    // The chip's × goes back to everything (search text kept cleared by the test).
+    // Picking All goes back to everything.
     search.value = '';
     search.dispatchEvent(new Event('input'));
-    document.querySelector('.category-chip').click();
+    document.querySelector('.category-button').click();
     await pause();
-    result.chipGone = document.querySelector('.category-chip').hidden;
+    [...document.querySelectorAll('.category-option')].find((row) => row.dataset.category === '').click();
+    await pause();
+    result.chipGone = !document.querySelector('.category-button').classList.contains('chosen');
     result.allAgain = texts('.section-heading');
     report(result);
 } catch (error) {
@@ -77,12 +80,13 @@ test('Categories: a button in the search box, a chip once chosen, cookbook headi
     assert.equal(r.error, undefined, r.error);
     assert.deepEqual(r.headings, ['Breads2 recipes', 'Desserts2 recipes', 'Soups & Salads1 recipe']);
     assert.equal(r.oldChips, 0);
-    assert.equal(r.chipHidden, true);
+    assert.equal(r.plain, false);
     assert.equal(r.expanded, 'true');
     assert.deepEqual(r.options, ['All recipes5', 'Breads2', 'Desserts2', 'Soups & Salads1']);
     assert.deepEqual(r.checked, ['All recipes5']);
     assert.equal(r.menuHidden, true);
-    assert.equal(r.chip, 'Desserts');
+    assert.deepEqual(r.chosen, [true, 'Category: Desserts. Change category']);
+    assert.equal(r.noChip, 0);
     assert.deepEqual(r.afterPick, ['Desserts2 recipes']);
     assert.deepEqual(r.searched, ['Fudge']);
     assert.deepEqual(r.checkedNow, ['Desserts2']);
