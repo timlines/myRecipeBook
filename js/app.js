@@ -87,7 +87,7 @@ function renderGallery(book) {
         const secret = findSecret(secrets, filters.text);
         secretSpot.replaceChildren();
         if (secret) {
-            const card = link(undefined, `#/secret/${encodeURIComponent(secret.id)}`, 'card secret-card');
+            const card = link(undefined, `#/secret/${encodeURIComponent(secret.id)}`, `card secret-card theme-${secret.theme ?? 'classified'}`);
             card.append(element('div', '?', 'photo-placeholder'), element('h2', secret.title, 'card-title'));
             const item = element('li');
             item.append(card);
@@ -238,7 +238,15 @@ function renderRecipe(recipe, book, { secret = false } = {}) {
 
     const article = element('article', undefined, 'recipe');
     article.append(header);
-    if (secret) header.append(element('p', 'A secret recipe. Shh.', 'secret-found'));
+    if (secret) {
+        // Each secret has its own look (css: "Secret recipes"), and a stamp across the top of the page.
+        const theme = recipe.theme ?? 'classified';
+        document.body.dataset.secret = theme;
+        article.classList.add('secret-recipe');
+        const stamp = element('div', recipe.stamp ?? 'Secret', 'secret-stamp');
+        header.prepend(stamp);
+        header.append(element('p', 'A secret recipe. Shh.', 'secret-found'));
+    }
 
     if (recipe.photo) {
         const photo = element('img', undefined, 'photo');
@@ -321,6 +329,7 @@ async function showCurrentPage() {
         closeFind();
         stopKeepingAwake();
         pageActions.replaceChildren();
+        delete document.body.dataset.secret; // a secret recipe's look ends when you leave it
         if (!route) renderGallery(book);
         else if (route === '/settings') {
             container.replaceChildren(settingsPage(book, showCurrentPage));

@@ -101,6 +101,8 @@
         "throw-up stew"
       ],
       "title": "Throw Up Stew",
+      "theme": "classified",
+      "stamp": "Top secret",
       "chef": "",
       "category": "Soups & Salads",
       "yield": "6 servings",
@@ -197,6 +199,8 @@
         "spaghetti tacos"
       ],
       "title": "Spacos (Spaghetti Tacos)",
+      "theme": "gold",
+      "stamp": "Secret",
       "chef": "",
       "category": "Main Dishes",
       "yield": "12 spacos",
@@ -263,6 +267,8 @@
         "pbnj"
       ],
       "title": "If You Don't Like It, There Is a PB&J",
+      "theme": "emergency",
+      "stamp": "Emergency use only",
       "chef": "Cody",
       "category": "Main Dishes",
       "yield": "1 sandwich (and 1 satisfied picky eater)",
@@ -307,6 +313,8 @@
         "hot coco's hot cocoa"
       ],
       "title": "Hot Coco's Famous Hot Cocoa",
+      "theme": "late-night",
+      "stamp": "Night owls only",
       "chef": "Hot Coco",
       "category": "Other",
       "yield": "2 mugs",

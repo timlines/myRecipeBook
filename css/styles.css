@@ -1332,3 +1332,164 @@ body.has-cover .top-bar .site-header {
 .splash:empty {
     display: none;
 }
+
+/* ---------- Secret recipes: each has its own look (data/surprises.json "theme") ----------
+   The recipe stays easy to read while cooking: high-contrast text, and the stamp never covers it. */
+.secret-recipe .recipe-header {
+    position: relative;
+}
+
+.secret-stamp {
+    display: inline-block;
+    margin: 0 0 0.75rem;
+    padding: 0.2rem 0.7rem;
+    border: 3px solid currentColor;
+    border-radius: 6px;
+    color: #a3261b;
+    font-family: "Arial Black", Impact, sans-serif;
+    font-size: 1rem;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    transform: rotate(-6deg);
+    opacity: 0.9;
+    animation: stamp 0.35s ease-out 0.2s both;
+}
+
+@keyframes stamp {
+    from {
+        transform: rotate(-6deg) scale(2.2);
+        opacity: 0;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .secret-stamp {
+        animation: none;
+    }
+}
+
+/* Dark looks keep the page's own colours on the recipe only: the bar and its buttons stay as everywhere else. */
+body[data-secret="classified"] .page {
+    --text: #efe6d3;
+    --muted: #c9bba3;
+    --accent: #ff6b5c;
+    --rule: #4a3c36;
+    --card: #2a2421;
+    --paper: #171312;
+    color: var(--text);
+}
+
+/* Classified: the dark side. Black page, cream text, red headings. */
+
+body[data-secret="classified"] .page {
+    background: #171312;
+    box-shadow: 0 2px 4px rgb(0 0 0 / 0.5), 4px 8px 18px rgb(0 0 0 / 0.5);
+}
+
+body[data-secret="classified"] .secret-stamp {
+    color: #ff4d3d;
+}
+
+/* Emergency ration: hazard stripes and a stencil title. */
+body[data-secret="emergency"] .page {
+    --accent: #a3261b;
+}
+
+body[data-secret="emergency"] .page {
+    background:
+        repeating-linear-gradient(-45deg, #1c1a19 0 14px, #d9372a 14px 28px) top / 100% 12px no-repeat,
+        url("../images/specks.svg"),
+        var(--paper);
+    padding-top: 2.5rem;
+}
+
+body[data-secret="emergency"] .recipe h1 {
+    font-family: "Arial Black", Impact, sans-serif;
+    letter-spacing: 0.02em;
+    text-transform: uppercase;
+}
+
+body[data-secret="emergency"] .secret-stamp {
+    color: #1c1a19;
+    background: #f6d23d;
+    border-color: #1c1a19;
+}
+
+/* Golden ticket: a gold-foil frame and a gold seal. */
+body[data-secret="gold"] .page {
+    --accent: #7a5a00;
+    --paper: #fffaf0;
+}
+
+body[data-secret="gold"] .page {
+    background:
+        url("../images/specks.svg"),
+        linear-gradient(#fffaf0, #fdf3d9);
+    box-shadow: inset 0 0 0 6px #d4a72c, inset 0 0 0 9px #f3d77a, 0 2px 4px rgb(40 20 5 / 0.4), 4px 8px 18px rgb(40 20 5 / 0.4);
+}
+
+body[data-secret="gold"] .secret-stamp {
+    border-radius: 50%;
+    padding: 1.1rem 0.6rem;
+    color: #5c4300;
+    background: radial-gradient(circle at 35% 30%, #fff1b8, #e2b33a 55%, #b8860b);
+    border-color: #8a6400;
+    transform: rotate(-10deg);
+}
+
+/* Late night: deep cocoa, warm cream text, a few marshmallows in the corner. */
+body[data-secret="late-night"] .page {
+    --text: #f6ead8;
+    --muted: #d9c4a8;
+    --accent: #f2c38b;
+    --rule: #5e4334;
+    --card: #3b2a21;
+    --paper: #2e1f18;
+    color: var(--text);
+}
+
+body[data-secret="late-night"] .page {
+    background:
+        radial-gradient(circle at 92% 3%, #fffdf6 0 10px, transparent 11px),
+        radial-gradient(circle at 86% 5%, #fff4e6 0 8px, transparent 9px),
+        radial-gradient(circle at 95% 8%, #fffdf6 0 7px, transparent 8px),
+        #2e1f18;
+}
+
+body[data-secret="late-night"] .secret-stamp {
+    color: #f2c38b;
+}
+
+/* Their cards in search results. */
+.secret-card.theme-classified {
+    background: #171312;
+    color: #efe6d3;
+}
+
+.secret-card.theme-classified .photo-placeholder {
+    background: #2a2421;
+    color: #ff4d3d;
+}
+
+.secret-card.theme-emergency {
+    border-top: 10px solid transparent;
+    border-image: repeating-linear-gradient(-45deg, #1c1a19 0 10px, #d9372a 10px 20px) 10;
+}
+
+.secret-card.theme-gold {
+    box-shadow: 0 0 0 3px #d4a72c, 0 2px 6px rgb(60 40 20 / 0.3);
+}
+
+.secret-card.theme-gold .photo-placeholder {
+    color: #b8860b;
+}
+
+.secret-card.theme-late-night {
+    background: #2e1f18;
+    color: #f6ead8;
+}
+
+.secret-card.theme-late-night .photo-placeholder {
+    background: #3b2a21;
+    color: #f2c38b;
+}
