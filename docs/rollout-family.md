@@ -51,4 +51,4 @@ Then, as one approved batch through the connector: an `editors` row per person w
 
 - Database: 54 checks, including 11 new ones (30–40): family recipes go live with their author as steward; stewards edit their own and nobody else's; owners edit any; suggestions are refused for visitors and non-editors, cannot be written directly or deleted by anyone; checking a suggestion changes nothing; accepting records the suggestion in history; an older suggestion is refused unless accepted on purpose; the agent has exactly its person's rights; categories are owner-only; undo and redo keep everything.
 - Website and agent: 72 tests, including a browser run of the whole family flow (suggest, see it, accept, decline, visitors never ask for suggestions) and the agent listing, accepting, declining, suggesting and withdrawing through the usual preview and yes.
-- Not yet: a rehearsal on a throwaway Supabase project (hosted Supabase can differ, as Phase A's rehearsal showed).
+- Hosted rehearsal (Dec 22): passed, including undo and redo. See `docs/rehearsal-family-2026-12-22.md`. In the window, Tim must be ready to approve the connector's prompt for steps 1 and any rollback.
