@@ -107,7 +107,7 @@ function copySection(book, refresh) {
 
 export function managePage(book, refresh) {
     const page = element('div', undefined, 'manage');
-    page.append(link('← All recipes', '#', 'back-link'), element('h1', 'Manage cookbook'),
+    page.append(element('h1', 'Manage cookbook'),
         categorySection(book, refresh), copySection(book, refresh));
     return page;
 }
