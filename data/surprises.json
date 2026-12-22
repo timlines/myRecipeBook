@@ -106,7 +106,7 @@
       "chef": "",
       "category": "Soups & Salads",
       "yield": "6 servings",
-      "photo": "",
+      "photo": "secrets/throw-up-stew.jpg",
       "sourceUrl": "",
       "ingredientGroups": [
         {
@@ -204,7 +204,7 @@
       "chef": "",
       "category": "Main Dishes",
       "yield": "12 spacos",
-      "photo": "",
+      "photo": "secrets/spacos.jpg",
       "sourceUrl": "",
       "ingredientGroups": [
         {
@@ -272,7 +272,7 @@
       "chef": "Cody",
       "category": "Main Dishes",
       "yield": "1 sandwich (and 1 satisfied picky eater)",
-      "photo": "",
+      "photo": "secrets/pbj.jpg",
       "sourceUrl": "",
       "ingredientGroups": [
         {
@@ -318,7 +318,7 @@
       "chef": "Hot Coco",
       "category": "Other",
       "yield": "2 mugs",
-      "photo": "",
+      "photo": "secrets/hot-cocos-hot-cocoa.jpg",
       "sourceUrl": "",
       "ingredientGroups": [
         {

@@ -1,7 +1,7 @@
 // Family surprises: the splash pick, the secret-word match, and the file itself.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { chooseSplash, findSecret } from '../js/surprises.js';
 import { parseAmount } from '../js/measurements.js';
 
@@ -44,6 +44,7 @@ test('The surprises file is well formed: secret recipes read like recipes, ids a
     for (const secret of surprises.secrets) {
         assert.match(secret.id, /^[a-z0-9-]+$/);
         assert.ok(secret.title && secret.instructions.length, secret.id);
+        if (secret.photo) assert.ok(existsSync(new URL(`../images/${secret.photo}`, import.meta.url)), secret.photo);
         for (const item of secret.ingredientGroups.flatMap((group) => group.ingredients)) {
             assert.ok(item.name, secret.id);
             if (item.amount) assert.ok(parseAmount(item.amount), `${secret.id}: ${item.amount}`);
