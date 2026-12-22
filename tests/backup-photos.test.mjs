@@ -4,14 +4,14 @@
 // it fails visibly when anything is missing; and a backup can be checked later.
 import { beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 const stored = new Map();
 globalThis.localStorage = { getItem: (key) => stored.get(key) ?? null, setItem: (key, value) => stored.set(key, value), removeItem: (key) => stored.delete(key) };
 const { fakeSupabase } = await import('./fake-supabase.mjs');
-const { backupPhotos, checkHistory, readAll, verifyBackup } = await import('../scripts/backup-photos.mjs');
+const { backupPhotos, checkFamily, checkHistory, readAll, verifyBackup } = await import('../scripts/backup-photos.mjs');
 const { signInAgent } = await import('../scripts/recipe-actions.mjs');
 
 const row = (id, photo) => ({ id, title: id, chef: '', category: 'Breads', yield: '', photo, source_url: '', notes: '', ingredient_groups: [], instructions: [] });
@@ -204,4 +204,39 @@ test('A cookbook without family editing yet is backed up as before', async () =>
     const manifest = await backupPhotos(folder, { mode: 'with-history', signIn });
     assert.deepEqual(manifest.data.map(({ name }) => name), ['recipes.json', 'versions.json']);
     assert.deepEqual(verifyBackup(folder), []);
+});
+
+test('A failure reading the suggestions stops the backup; it is never taken for "no family editing" (Codex review 2, HIGH-02)', async () => {
+    const fake = fakeSupabase({ recipes: [row('pie', '')], versions: [{ photo: '' }] });
+    fake.denySuggestions = true; // HTTP 403, 42501, "permission denied for table suggestions"
+    globalThis.fetch = fake.fetch;
+    await assert.rejects(backupPhotos(folder, { mode: 'with-history', signIn }), /Could not read the suggestions, so the backup stopped: permission denied/);
+    assert.equal(existsSync(join(folder, 'manifest.json')), false, 'no backup that could pass for complete');
+});
+
+test('A backup taken with family editing must keep both family files to verify', async () => {
+    const fake = fakeSupabase({ recipes: [row('pie', '')], versions: [{ photo: '' }] });
+    globalThis.fetch = fake.fetch;
+    const manifest = await backupPhotos(folder, { mode: 'with-history', signIn });
+    assert.equal(manifest.family, true);
+    // Someone removes both files and their manifest entries: still caught.
+    const edited = JSON.parse(readFileSync(join(folder, 'manifest.json'), 'utf8'));
+    edited.data = edited.data.filter(({ name }) => !['suggestions.json', 'people.json'].includes(name));
+    writeFileSync(join(folder, 'manifest.json'), JSON.stringify(edited));
+    assert.match(verifyBackup(folder).join(' '), /suggestions\.json: not listed in the manifest.*people\.json: not listed in the manifest/);
+});
+
+test('Accepted suggestions must point at a revision in the history (Codex review 2, MEDIUM-01)', () => {
+    const recipes = [{ id: 'pie' }];
+    const versions = [{ recipe_id: 'pie', revision: 1 }, { recipe_id: 'pie', revision: 2 }];
+    assert.deepEqual(checkFamily(recipes, versions, [{ id: 1, recipe_id: 'pie', status: 'accepted', accepted_revision: 2 }, { id: 2, recipe_id: 'pie', status: 'open' }]), []);
+    assert.match(checkFamily(recipes, versions, [{ id: 3, recipe_id: 'pie', status: 'accepted', accepted_revision: 3 }]).join(), /suggestion 3: accepted at pie revision 3, which is not in the history/);
+    assert.match(checkFamily(recipes, versions, [{ id: 4, recipe_id: 'cake', status: 'open' }]).join(), /suggestion 4: its recipe cake is not in the backup/);
+});
+
+test('A backup whose suggestions do not match the history is not taken (an accept seen without its revision)', async () => {
+    const fake = fakeSupabase({ recipes: [row('pie', '')], versions: [{ photo: '' }] });
+    fake.suggestions.push({ id: 1, recipe_id: 'pie', author_name: 'Jess', status: 'accepted', accepted_revision: 9, proposed: { photo: '' } });
+    globalThis.fetch = fake.fetch;
+    await assert.rejects(backupPhotos(folder, { mode: 'with-history', signIn }), /kept changing during the backup/);
 });

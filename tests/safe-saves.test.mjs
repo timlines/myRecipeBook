@@ -144,3 +144,24 @@ test('31: the bundled copy is built from a visitor\'s view and never contains an
     await assert.rejects(buildBundle(async (address) => new Response(JSON.stringify(
         address.includes('categories') ? [{ name: 'Breads' }] : [{ ...toRow(recipe('bread')), archived_at: '2026-12-21' }]))), /archived/);
 });
+
+test('The saved copy keeps "Added by" names, apart from the recipes (Codex review 2)', async () => {
+    fake.find('pie').added_by = 'Jess';
+    const bundle = await buildBundle(fake.fetch);
+    assert.deepEqual(bundle.addedBy, { pie: 'Jess' });
+    const written = JSON.parse(JSON.stringify(bundle)); // as data/recipes.json is written
+    assert.equal('addedBy' in written.recipes.find(({ id }) => id === 'pie'), false, 'recipes stay in the recipe format');
+    // Before family editing there is no such column: the copy is built as before.
+    for (const row of fake.recipes) delete row.added_by; // (the stand-in returns every column it has)
+    const before = await buildBundle(async (address, options) => (address.includes('added_by')
+        ? new Response(JSON.stringify({ code: '42703', message: 'column recipes.added_by does not exist' }), { status: 400 })
+        : fake.fetch(address, options)));
+    assert.equal(before.addedBy, undefined);
+    assert.deepEqual(before.recipes.map(({ id }) => id).sort(), ['bread', 'pie']);
+    // The site shows the name when it falls back to the saved copy.
+    globalThis.fetch = async (address) => (String(address).includes('supabase.co')
+        ? Promise.reject(new Error('offline')) : new Response(JSON.stringify(written)));
+    const offline = await book();
+    assert.equal(offline.live, false);
+    assert.equal(offline.recipes.find(({ id }) => id === 'pie').addedBy, 'Jess');
+});

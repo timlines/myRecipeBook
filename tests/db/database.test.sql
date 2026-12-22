@@ -637,11 +637,11 @@ rollback;
 begin;
 select pg_temp.as_user('family');
 set local role authenticated;
-select public.suggest_change('pancakes', 1, :'cakes'::jsonb || '{"notes":"Buttermilk","photo":"pancakes.jpg"}');
+select public.suggest_change('pancakes', 1, :'cakes'::jsonb || jsonb_build_object('notes', 'Buttermilk', 'photo', (select photo from public.recipes where id = 'pancakes')));
 reset role;
 select pg_temp.as_user('owner');
 set local role authenticated;
-select public.save_recipe('pancakes', 1, :'cakes'::jsonb || '{"notes":"Buttermilk","photo":"pancakes.jpg"}');  -- the same change, made directly
+select public.save_recipe('pancakes', 1, :'cakes'::jsonb || jsonb_build_object('notes', 'Buttermilk', 'photo', (select photo from public.recipes where id = 'pancakes')));  -- the same change, made directly
 select public.accept_suggestion((select max(id) from public.suggestions), 2, 'same as mine', true);
 select public.create_recipe('{"id":"test-later","title":"Later","category":"Desserts","ingredient_groups":[],"instructions":[]}');
 do $$
@@ -655,7 +655,7 @@ begin
     if (select status || accepted_revision from public.suggestions order by id desc limit 1) <> 'accepted2' then raise exception 'FAIL 42: not accepted at the current revision'; end if;
 end $$;
 -- The same for a plain save that changes nothing, then another write.
-select public.save_recipe('pancakes', 2, :'cakes'::jsonb || '{"notes":"Buttermilk","photo":"pancakes.jpg"}', 'a note for nothing');
+select public.save_recipe('pancakes', 2, :'cakes'::jsonb || jsonb_build_object('notes', 'Buttermilk', 'photo', (select photo from public.recipes where id = 'pancakes')), 'a note for nothing');
 select public.create_recipe('{"id":"test-later-2","title":"Later 2","category":"Desserts","ingredient_groups":[],"instructions":[]}');
 do $$ begin
     if (select note from public.recipe_versions where recipe_id = 'test-later-2') is not null then raise exception 'FAIL 42: a note carried over'; end if;
@@ -710,4 +710,37 @@ do $$ begin
        or not public.backup_people() @> '[{"display_name":"Jess"}]' then raise exception 'FAIL 45: %', public.backup_people(); end if;
     perform pg_temp.ok(45, 'owners and their agent can read the people list for the backup; family cannot');
 end $$;
+rollback;
+
+-- ---------- 46. Accepting keeps the recipe's current photo: added, replaced or removed after the suggestion (Codex review 2, HIGH-01) ----------
+begin;
+-- Three suggestions, all made while the recipe's photo is the first one.
+update public.recipes set photo = 'first.jpg' where id = 'pancakes';
+select pg_temp.as_user('family');
+set local role authenticated;
+select public.suggest_change('pancakes', (select revision from public.recipes where id = 'pancakes'), :'cakes'::jsonb || jsonb_build_object('notes', 'Suggested ' || n)) from generate_series(1, 3) n;
+reset role;
+select pg_temp.as_user('owner');
+set local role authenticated;
+do $$
+declare
+    rev bigint;
+    s bigint;
+    step record;
+begin
+    for step in select * from (values (1, 'new.jpg'), (2, ''), (3, 'again.jpg')) as t(n, photo) loop
+        -- The steward changes the photo (replaced, then removed, then added again), then accepts an older suggestion.
+        rev := (select revision from public.recipes where id = 'pancakes');
+        perform public.save_recipe('pancakes', rev, (select jsonb_build_object('title', title, 'category', category, 'notes', notes,
+            'ingredient_groups', ingredient_groups, 'instructions', instructions, 'photo', step.photo) from public.recipes where id = 'pancakes'));
+        s := (select id from public.suggestions where proposed ->> 'notes' = 'Suggested ' || step.n);
+        perform public.accept_suggestion(s, rev + 1, null, true);
+        if (select photo from public.recipes where id = 'pancakes') <> step.photo then
+            raise exception 'FAIL 46: accepting suggestion % changed the photo to %, not %', step.n, (select photo from public.recipes where id = 'pancakes'), step.photo;
+        end if;
+        if (select notes from public.recipes where id = 'pancakes') <> 'Suggested ' || step.n then raise exception 'FAIL 46: text not applied'; end if;
+    end loop;
+    perform pg_temp.ok(46, 'accepting an older suggestion keeps the photo as it is now (replaced, removed, added)');
+end $$;
+reset role;
 rollback;

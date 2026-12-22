@@ -47,6 +47,18 @@ Then, as one approved batch through the connector: an `editors` row per person w
 2. Then `supabase/rollback/20261223090000_family_roles_and_suggestions.down.sql` (Tim approves the connector's prompt). It restores the Phase A functions, with one built-in difference: **only owners and the agent can change anything afterwards**. Family accounts keep their rows, names and stewardship but cannot write or change categories until the migration is applied again (Codex MEDIUM-05: nothing to remember to do by hand). It hides suggestions again, keeps visitors away from steward ids, and **deletes nothing**: suggestions, stewards, names, "added by" and `acts_for` stay stored, so applying the migration again picks them up (tested: rollout checks R6, R7).
 3. After a rollback, family members can still read the archive and history and upload photos (Phase A rules for signed-in editors). Their access can be removed too if wanted (Tim's yes).
 
+## Codex review 2 (Dec 22): fixed
+
+| Finding | Fix | Test |
+|---|---|---|
+| HIGH-01 accepting an older suggestion restored the photo it was made with | `accept_suggestion` applies the suggestion with the recipe's current photo (suggestions cannot change photos) | database check 46: photo replaced, removed, added after the suggestion |
+| HIGH-02 a 403 on suggestions passed for "no family editing", so an incomplete backup verified | only a missing table (PGRST205, 42P01) means no family editing; anything else stops the backup. A backup taken with family editing records `family: true`, and verify then requires both family files | backup tests: permission denied stops it, nothing written; files removed later are caught |
+| MEDIUM-01 suggestions read apart from the history | suggestions are read inside the consistent read (before and after, decisions compared), and every accepted suggestion must point at a revision in the history (also checked by verify); otherwise it retries, then stops | backup tests: `checkFamily`, an accept without its revision stops the backup |
+| LOW-01 database check 42 assumed Pancakes' photo | the check uses whatever photo the fixture has | check 42 |
+| Note: the saved copy dropped "Added by" | `build-bundle.mjs` reads `added_by` (falls back before the migration) and keeps the names in `addedBy`, apart from the recipes; the site uses them offline | safe-saves test |
+
+The migration changed (one line in `accept_suggestion`), so the hosted rehearsal is repeated after Codex round 3.
+
 ## Codex review 1 (Dec 22): fixed
 
 | Finding | Fix | Test |

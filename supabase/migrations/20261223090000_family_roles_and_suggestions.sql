@@ -390,7 +390,9 @@ begin
     end if;
     perform set_config('cookbook.note', coalesce(nullif(accept_suggestion.note, ''), 'Accepted a suggestion from ' || s.author_name), true);
     perform set_config('cookbook.suggestion', s.id::text, true);
-    saved := private.apply_recipe(cur, s.proposed);
+    -- Suggestions cannot change the photo, so accepting keeps the recipe's photo as it is now, even if it
+    -- was added, replaced or removed after the suggestion was made (Codex review 2, HIGH-01).
+    saved := private.apply_recipe(cur, s.proposed || jsonb_build_object('photo', cur.photo));
     -- If the recipe already said exactly this, nothing changes and no version is recorded: the suggestion is
     -- accepted at the current revision. Either way the settings are cleared here, so they reach nothing else.
     perform set_config('cookbook.note', '', true);

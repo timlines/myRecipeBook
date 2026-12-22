@@ -185,6 +185,7 @@ export function fakeSupabase({ recipes = [], categories = ['Breads', 'Desserts']
         const table = pathname.split('/').pop();
         // Suggestions are for signed-in editors only: the real grants refuse visitors outright.
         if (table === 'suggestions' && !family) return reply({ code: 'PGRST205', message: 'Could not find the table public.suggestions' }, 404);
+        if (table === 'suggestions' && fake.denySuggestions) return reply({ code: '42501', message: 'permission denied for table suggestions' }, 403);
         if (table === 'suggestions' && !signedIn) return reply({ code: '42501', message: 'permission denied for table suggestions' }, 401);
         if (table === 'recipe_versions') {
             if (!history) return reply({ code: 'PGRST205', message: 'Could not find the table' }, 404);

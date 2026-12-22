@@ -17,17 +17,22 @@ export async function buildBundle(fetchImpl = fetch) {
         if (!response.ok) throw new Error(`Could not read ${query.split('?')[0]} (HTTP ${response.status}).`);
         return response.json();
     };
+    const columns = 'id,title,chef,category,yield,photo,source_url,notes,ingredient_groups,instructions,archived_at';
     const [categoryRows, rows] = await Promise.all([
         read('categories?select=name&order=position,name'),
-        read('recipes?select=id,title,chef,category,yield,photo,source_url,notes,ingredient_groups,instructions,archived_at&archived_at=is.null&order=title'),
+        // "Added by" names too, once family editing is there (before that the column does not exist).
+        read(`recipes?select=${columns},added_by&archived_at=is.null&order=title`)
+            .catch(() => read(`recipes?select=${columns}&archived_at=is.null&order=title`)),
     ]);
     if (rows.some((row) => row.archived_at)) throw new Error('An archived recipe came back. Nothing was written.');
     const categories = categoryRows.map((row) => row.name);
     const recipes = rows.map(toRecipe);
     const problems = recipes.flatMap((recipe) => checkRecipe(recipe, categories).errors.map((error) => `${recipe.id}: ${error}`));
     if (!recipes.length || problems.length) throw new Error(`Nothing was written. ${problems.join('; ') || 'No recipes came back.'}`);
-    // builtAt lets the site say how old this copy is when it has to show it.
-    return { builtAt: new Date().toISOString(), categories, recipes };
+    // builtAt lets the site say how old this copy is when it has to show it. addedBy keeps "Added by" names
+    // (kept apart from the recipes, which stay in the recipe format).
+    const addedBy = Object.fromEntries(rows.filter((row) => row.added_by).map((row) => [row.id, row.added_by]));
+    return { builtAt: new Date().toISOString(), categories, recipes, ...(Object.keys(addedBy).length ? { addedBy } : {}) };
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

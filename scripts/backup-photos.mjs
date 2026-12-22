@@ -89,31 +89,58 @@ export function checkHistory(recipes, versions) {
     return problems;
 }
 
-// Reads the recipes and the history so that they belong together. Someone saving between the two reads
-// would make them disagree, so the recipes are read again afterwards; if anything moved, it tries again.
+// Every accepted suggestion must point at a revision of its recipe that is in the history.
+export function checkFamily(recipes, versions, suggestions) {
+    const problems = [];
+    const recipeIds = new Set(recipes.map((recipe) => recipe.id));
+    const revisions = new Set(versions.map((version) => `${version.recipe_id}#${version.revision}`));
+    for (const suggestion of suggestions) {
+        if (!recipeIds.has(suggestion.recipe_id)) problems.push(`suggestion ${suggestion.id}: its recipe ${suggestion.recipe_id} is not in the backup`);
+        if (suggestion.status === 'accepted' && !revisions.has(`${suggestion.recipe_id}#${suggestion.accepted_revision}`)) {
+            problems.push(`suggestion ${suggestion.id}: accepted at ${suggestion.recipe_id} revision ${suggestion.accepted_revision}, which is not in the history`);
+        }
+    }
+    return problems;
+}
+
+// Reads the recipes, the history and (when family editing is there) the suggestions so that they belong
+// together. Someone saving or deciding a suggestion between the reads would make them disagree, so the recipes
+// and suggestions are read again afterwards, and accepted suggestions are checked against the history; if
+// anything moved, it tries again.
 const fingerprint = (rows) => JSON.stringify(rows.map((row) => [row.id, row.revision, row.current_version_id, row.archived_at]));
-export async function readConsistent({ attempts = 3 } = {}) {
+const decisions = (rows) => JSON.stringify((rows ?? []).map((row) => [row.id, row.status, row.accepted_revision]));
+export async function readConsistent({ attempts = 3, family = false } = {}) {
     for (let attempt = 1; attempt <= attempts; attempt += 1) {
         const recipes = await readAll('recipes?select=*');
+        const suggestions = family ? await readSuggestions() : null;
         const versions = await readAll('recipe_versions?select=*');
         const after = await readAll('recipes?select=*');
-        if (fingerprint(recipes) === fingerprint(after)) return { recipes: after, versions };
+        const suggestionsAfter = family ? await readSuggestions() : null;
+        if (fingerprint(recipes) !== fingerprint(after) || decisions(suggestions) !== decisions(suggestionsAfter)) continue;
+        if (suggestionsAfter && checkFamily(after, versions, suggestionsAfter).length) continue;
+        return { recipes: after, versions, suggestions: suggestionsAfter };
     }
     throw new Error(`The cookbook kept changing during the backup (${attempts} tries), so nothing reliable could be saved. Pause editing and try again.`);
 }
 
-// Suggestions and the people list, or null if the cookbook does not have family editing yet.
-async function readFamily() {
-    let suggestions;
+// Is family editing there? Only a missing table means no; any other failure (no permission, a network
+// problem) stops the backup, so an incomplete backup is never taken for a complete one (Codex review 2, HIGH-02).
+const MISSING_TABLE = new Set(['PGRST205', '42P01']);
+async function hasFamily() {
     try {
-        suggestions = await readAll('suggestions?select=*');
+        await readRows('suggestions?select=id&limit=1');
+        return true;
     } catch (error) {
-        if (/suggestions|PGRST205|42P01/.test(`${error.code ?? ''} ${error.message}`)) return null; // not there yet
-        throw error;
+        if (MISSING_TABLE.has(error.code)) return false;
+        throw new Error(`Could not read the suggestions, so the backup stopped: ${error.message}`, { cause: error });
     }
+}
+const readSuggestions = () => readAll('suggestions?select=*');
+
+async function readPeople() {
     const people = await callFunction('backup_people', {});
     if (!Array.isArray(people) || !people.length) throw new Error('The list of people came back empty, so the backup would be incomplete.');
-    return { suggestions, people };
+    return people;
 }
 
 // Takes the backup into folder: recipes.json, versions.json (with history), every uploaded photo and manifest.json.
@@ -127,14 +154,15 @@ export async function backupPhotos(folder, { mode, signIn } = {}) {
         await confirmNoHistoryYet();
     }
     try {
-        const { recipes, versions } = withHistory ? await readConsistent() : { recipes: await readAll('recipes?select=*'), versions: [] };
+        const familyThere = withHistory && await hasFamily();
+        const { recipes, versions, suggestions } = withHistory ? await readConsistent({ family: familyThere }) : { recipes: await readAll('recipes?select=*'), versions: [] };
         if (withHistory && !versions.length) throw new Error('The history came back empty, so the backup would be incomplete.');
         if (withHistory) {
             const problems = checkHistory(recipes, versions);
             if (problems.length) throw new Error(`The history does not add up: ${problems.slice(0, 5).join('; ')}`);
         }
-        // Family editing (stewards and suggestions): saved when the cookbook has it.
-        const family = withHistory ? await readFamily() : null;
+        // Family editing (stewards and suggestions): saved when the cookbook has it, and then required.
+        const family = familyThere ? { suggestions, people: await readPeople() } : null;
         const used = [...recipes.map((row) => row.photo), ...versions.map((row) => row.content?.photo),
             ...(family?.suggestions ?? []).map((row) => row.proposed?.photo)];
         const names = [...new Set(used.filter((name) => name?.startsWith('upload-')))].sort();
@@ -165,7 +193,7 @@ export async function backupPhotos(folder, { mode, signIn } = {}) {
         const manifest = {
             takenAt: new Date().toISOString(), mode,
             recipesRead: recipes.length, archivedRecipes: recipes.filter((row) => row.archived_at).length, versionsRead: versions.length,
-            data, photos: names.length, copied: files.length, missing, files,
+            family: Boolean(family), data, photos: names.length, copied: files.length, missing, files,
         };
         writeFileSync(join(folder, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`);
         if (missing.length) throw new Error(`${missing.length} photo(s) could not be copied: ${missing.map(({ name }) => name).join(', ')}`);
@@ -183,8 +211,11 @@ export function verifyBackup(folder) {
     if (manifest.missing?.length) problems.push(`${manifest.missing.length} photo(s) were missing when it was taken`);
     if (manifest.files.length !== manifest.photos) problems.push(`${manifest.photos} photos expected, ${manifest.files.length} copied`);
     const expectedData = manifest.mode === 'with-history' ? ['recipes.json', 'versions.json'] : ['recipes.json'];
-    // Family data is checked when the backup has it (backups from before family editing do not).
-    for (const name of ['suggestions.json', 'people.json']) if (manifest.data?.some((item) => item.name === name)) expectedData.push(name);
+    // Family data is checked when the backup has it (backups from before family editing do not). A backup taken
+    // with family editing must have both files.
+    for (const name of ['suggestions.json', 'people.json']) {
+        if (manifest.family || manifest.data?.some((item) => item.name === name)) expectedData.push(name);
+    }
     if (manifest.data?.some((item) => item.name === 'suggestions.json') !== manifest.data?.some((item) => item.name === 'people.json')) {
         problems.push('suggestions.json and people.json belong together, but only one is listed');
     }
@@ -200,6 +231,7 @@ export function verifyBackup(folder) {
         if (read[name].length !== entry.rows) problems.push(`${name}: ${entry.rows} rows expected, ${read[name].length} found`);
     }
     if (read['versions.json']) problems.push(...checkHistory(read['recipes.json'] ?? [], read['versions.json']));
+    if (read['suggestions.json']) problems.push(...checkFamily(read['recipes.json'] ?? [], read['versions.json'] ?? [], read['suggestions.json']));
     for (const { name, sha256: expected } of manifest.files) {
         const path = join(folder, name);
         if (!existsSync(path)) problems.push(`${name}: file missing`);

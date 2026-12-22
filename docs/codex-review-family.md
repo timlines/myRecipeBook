@@ -1,9 +1,10 @@
 # Review request: family editing (branch `family-editing`)
 
-**Round 2.** Your round 1 findings are each fixed with a regression test: see "Codex review 1 (Dec 22): fixed" in
-`docs/rollout-family.md`. Please check the fixes, and especially that the undo's new owners-and-agents-only rule
-and the visitors' column grant on `recipes` break nothing that works today. The changed migration and undo were
-rehearsed again on hosted Supabase (`docs/rehearsal-family-2026-12-22.md`, "Round 2"): every fix held.
+**Round 3.** Your round 2 findings are fixed, each with a regression test: see "Codex review 2 (Dec 22): fixed" in
+`docs/rollout-family.md` (photo kept on accept, the backup fails closed and checks suggestions against the history,
+check 42 independent of the fixture, "Added by" in the saved copy). The round 1 fixes and the hosted rehearsal of
+round 2 (`docs/rehearsal-family-2026-12-22.md`) are unchanged; the one-line migration change will be rehearsed
+again after this round. Tests now: `node --test tests/*.test.mjs` 86 pass; `tests/db/run.sh` 60 pass.
 
 
 You are reviewing a change to a family cookbook (static site on Vercel, Supabase Postgres with RLS). Phase A, which you accepted, made every change go through security-definer functions with revision checks, permanent history, and no deletes. This change adds family editors for Christmas.

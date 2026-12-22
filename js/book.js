@@ -63,7 +63,10 @@ async function fetchBook() {
         console.warn('Using the bundled cookbook:', error.message);
         const response = await fetch(BUNDLED_PATH);
         if (!response.ok) throw new Error(`Could not load the cookbook (HTTP ${response.status}).`);
-        const bundled = await response.json(); // { builtAt, categories, recipes }
+        const { addedBy = {}, ...bundled } = await response.json(); // { builtAt, categories, recipes, addedBy }
+        for (const recipe of bundled.recipes) {
+            if (addedBy[recipe.id]) Object.defineProperty(recipe, 'addedBy', { value: addedBy[recipe.id] });
+        }
         return { live: false, archived: [], revisions: new Map(), takenIds: new Set(bundled.recipes.map((r) => r.id)),
             rights: { editor: false }, suggestions: [], ...bundled };
     }
