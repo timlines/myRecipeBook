@@ -1,0 +1,62 @@
+{
+  "about": "What's New: release notes shown at #/whats-new, newest first. Family-friendly words only; never name or explain the hidden surprises.",
+  "releases": [
+    {
+      "version": "v1.4",
+      "name": "On the Stove",
+      "upcoming": true,
+      "notes": [
+        "Suggest a new photo for a recipe. It stays private until the recipe's steward approves it.",
+        "Photos of the original handwritten recipe cards, front and back, kept alongside each recipe.",
+        "A Change Password setting for family accounts."
+      ]
+    },
+    {
+      "version": "v1.3",
+      "name": "All in the Family",
+      "date": "2026-12-22",
+      "notes": [
+        "Add your own recipes. Family members can sign in and add recipes, which go into the cookbook right away with an \"Added by\" credit. The original \"Recipe from\" credit (Grandma, a friend, a cookbook) is kept separately.",
+        "You look after what you add. Anyone who adds a recipe becomes its steward and can edit or archive it any time.",
+        "Suggest a change. See a typo or a missing step on someone else's recipe? Suggest a fix. The recipe's steward can accept or decline it, and suggestions stay private between signed-in family.",
+        "Nothing gets lost. Every change is saved in the recipe's history, and accepting a suggestion never silently overwrites newer edits.",
+        "Kaylee has the final say on any conflict.",
+        "Photos are safe. Accepting a suggestion never changes a recipe's photo."
+      ]
+    },
+    {
+      "version": "v1.2",
+      "name": "Something's Cooking",
+      "date": "2026-12-22",
+      "notes": [
+        "New cover. The cookbook opens with a cover that swings open as you scroll. On desktop it now matches the size of the page.",
+        "Batch sizing. Scale any recipe to ½×, 2×, 3× or any amount you like, in tidy kitchen measurements.",
+        "Cookbook chapters. Recipes are grouped by category under chapter headings, and the category filter lives in the search bar.",
+        "Keep Screen Awake. Tap the ☀ on a recipe and your phone won't go dark while you cook.",
+        "Something is hidden in this cookbook. That's all we'll say.",
+        "Fixed: the cover no longer looks odd or covers the recipes on desktop.",
+        "Fixed: the extra \"All recipes\" links are gone from the Archive and Manage pages."
+      ]
+    },
+    {
+      "version": "v1.1",
+      "name": "Till It's Done",
+      "date": "2026-12-21",
+      "notes": [
+        "Every change to a recipe is kept in its history, so nothing is ever lost.",
+        "Two people editing the same recipe at once can't overwrite each other.",
+        "Recipes are archived, never deleted, and can be restored."
+      ]
+    },
+    {
+      "version": "v1.0",
+      "name": "The Christmas Cookbook",
+      "date": "2026-12-19",
+      "notes": [
+        "Kaylee's Recipes opens: the family cookbook, online, on any phone or computer.",
+        "Search by recipe name or ingredient.",
+        "Recipe photos, and a saved copy so the book still opens when the internet is slow."
+      ]
+    }
+  ]
+}
