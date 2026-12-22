@@ -2,8 +2,8 @@
 
 **Round 2.** Your round 1 findings are each fixed with a regression test: see "Codex review 1 (Dec 22): fixed" in
 `docs/rollout-family.md`. Please check the fixes, and especially that the undo's new owners-and-agents-only rule
-and the visitors' column grant on `recipes` break nothing that works today. The hosted rehearsal
-(`docs/rehearsal-family-2026-12-22.md`) was of round 1; the changed migration will be rehearsed again before rollout.
+and the visitors' column grant on `recipes` break nothing that works today. The changed migration and undo were
+rehearsed again on hosted Supabase (`docs/rehearsal-family-2026-12-22.md`, "Round 2"): every fix held.
 
 
 You are reviewing a change to a family cookbook (static site on Vercel, Supabase Postgres with RLS). Phase A, which you accepted, made every change go through security-definer functions with revision checks, permanent history, and no deletes. This change adds family editors for Christmas.
