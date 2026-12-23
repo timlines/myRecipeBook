@@ -45,6 +45,15 @@ Build reliable, maintainable software while continuously developing the human en
 - Keep changes small and focused.
 - Do not introduce functionality outside the approved scope.
 
+## Recipe Text
+
+- Follow APA/MLA conventions for possessives.
+- Add ’s to singular personal names, even when they end in s.
+  Example: Jess’s Buttermilk Syrup.
+- Printed recipes (box cards, product packaging, cookbooks, newspapers, websites): write the recipe in our own words, keeping the amounts, and do not copy the printed wording.
+- Never save or publish a photo of someone else’s printed recipe. From the Recipe Box is only for the family’s own handwritten or typed cards.
+- Never use AI images that copy or fake the family’s handwriting or recipe cards. Only real photos go in From the Recipe Box.
+
 ## Human Comprehension
 
 - Explain unfamiliar commands before execution.
