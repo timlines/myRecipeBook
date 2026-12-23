@@ -1,0 +1,9 @@
+{
+  "about": "Pictures of the original handwritten or printed recipes, shown at the bottom of each recipe page under \"From the Recipe Box\". Key: recipe id. Value: the picture's path under images/. Tim approved these as public (Dec 23, 2026).",
+  "originals": {
+    "lemon-pie": "originals/lemon-pie.jpg",
+    "caramel-popcorn": "originals/caramel-popcorn.jpg",
+    "chocolate-oatmeal-cake": "originals/chocolate-oatmeal-cake.jpg",
+    "pie-crust": "originals/pie-crust.jpg"
+  }
+}

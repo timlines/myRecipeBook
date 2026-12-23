@@ -234,7 +234,7 @@ The MVP is complete when:
 
 ### Production Environment
 
-Production URL: https://myrecipebook-drab.vercel.app/
+Production URL: https://www.kayleesrecipes.com/ (the old https://myrecipebook-drab.vercel.app/ still works)
 
 ### Deployment Status
 

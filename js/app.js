@@ -21,6 +21,7 @@ import { suggestionsPage, suggestionsSection } from './suggestions.js';
 import { findSecret, loadSurprises, splashLine } from './surprises.js';
 import { achievementCard, recordSecret } from './ghost.js';
 import { whatsNewPage } from './whats-new.js';
+import { loadOriginals, originalFor, recipeBoxSection } from './recipe-box.js';
 import { isSignedIn } from './supabase.js';
 import { keepAwakeOnRecipe, stopKeepingAwake } from './wake-lock.js';
 
@@ -278,6 +279,17 @@ function renderRecipe(recipe, book, { secret = false } = {}) {
         const source = link('Original recipe', recipe.sourceUrl);
         source.rel = 'noopener noreferrer';
         article.append(source);
+    }
+
+    // From the Recipe Box: the original recipe, if there is a picture of one. Added when the list arrives, just above
+    // the suggestions (or last), and only if this recipe is still the one on screen.
+    const recipeBoxSpot = document.createComment('recipe box');
+    article.append(recipeBoxSpot);
+    if (!secret) {
+        loadOriginals().then((originals) => {
+            const section = recipeBoxSection(recipe, originalFor(originals, recipe.id));
+            if (section && recipeBoxSpot.isConnected) recipeBoxSpot.replaceWith(section);
+        });
     }
 
     if (isEditor(book) && !secret) { // secret recipes are not in the cookbook, so nothing to suggest
