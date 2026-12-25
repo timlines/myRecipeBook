@@ -136,7 +136,7 @@ export function openDrawer(book) {
     if (pinned.length) browse.append(element('h2', 'Pinned', 'drawer-label'), recipeLinks(pinned));
     if (recent.length) browse.append(element('h2', 'Recent', 'drawer-label'), recipeLinks(recent));
     if (!pinned.length && !recent.length) browse.append(element('p', 'Recipes you open or pin appear here.', 'drawer-empty'));
-    browse.append(link(`All recipes (${book.recipes.length})`, '#', 'menu-row all-recipes'), link("What's New", '#/whats-new', 'menu-row'));
+    browse.append(link(`All recipes (${book.recipes.length})`, '#', 'menu-row all-recipes'), link("What's New", '#/whats-new', 'menu-row'), link('About This Cookbook', '#/about', 'menu-row'));
     if (signedIn) {
         const waiting = waitingForMe(book).length;
         const suggestions = link('Suggestions', '#/suggestions', 'menu-row');

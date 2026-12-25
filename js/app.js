@@ -21,6 +21,7 @@ import { suggestionsPage, suggestionsSection } from './suggestions.js';
 import { findSecret, loadSurprises, splashLine } from './surprises.js';
 import { achievementCard, recordSecret } from './ghost.js';
 import { whatsNewPage } from './whats-new.js';
+import { aboutPage } from './about.js';
 import { loadOriginals, originalFor, recipeBoxSection } from './recipe-box.js';
 import { isSignedIn } from './supabase.js';
 import { keepAwakeOnRecipe, stopKeepingAwake } from './wake-lock.js';
@@ -366,6 +367,9 @@ async function showCurrentPage() {
         else if (route === '/settings') {
             container.replaceChildren(settingsPage(book, showCurrentPage));
             document.title = `Settings | ${SITE_NAME}`;
+        } else if (route === '/about') {
+            container.replaceChildren(aboutPage());
+            document.title = `About This Cookbook | ${SITE_NAME}`;
         } else if (route === '/whats-new') {
             const page = await whatsNewPage();
             if (thisVisit !== visit) return;

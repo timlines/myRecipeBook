@@ -1883,3 +1883,55 @@ body[data-secret="late-night"] .achievement-greeting {
     line-height: 1;
     cursor: pointer;
 }
+
+/* ---------- About This Cookbook (#/about) ---------- */
+.about {
+    max-width: 40rem;
+    margin: 0 auto;
+    line-height: 1.6;
+}
+.about h2 {
+    margin: 2rem 0 0.5rem;
+    color: var(--accent);
+    font-family: var(--hand);
+    font-size: 1.8rem;
+    font-weight: 400;
+    border-bottom: 2px solid var(--rule);
+}
+.about-snap {
+    position: relative;
+    width: min(80%, 20rem);
+    margin: 1.5rem auto 1rem;
+    padding: 0.6rem 0.6rem 0.75rem;
+    border: 1px solid #e4dccb;
+    border-radius: 4px;
+    background: #fffdf6;
+    box-shadow: 0 2px 6px rgba(60, 40, 20, 0.22);
+}
+.about-snap.tilt-left { transform: rotate(-1.5deg); }
+.about-snap.tilt-right { transform: rotate(1.3deg); }
+.about-snap img {
+    display: block;
+    width: 100%;
+    height: auto;
+}
+.about-snap figcaption {
+    margin-top: 0.5rem;
+    font-family: var(--hand);
+    font-size: 1.15rem;
+    text-align: center;
+}
+.about-rule {
+    margin: 0.75rem 0;
+    font-family: var(--hand);
+    font-size: 1.8rem;
+    text-align: center;
+}
+.about-letter p { margin: 0 0 1rem; }
+.about-closing { margin-top: 1.5rem !important; }
+.about-signature {
+    font-family: var(--hand);
+    font-size: 1.8rem;
+    margin-bottom: 0 !important;
+}
+.about-date { font-style: italic; }
